@@ -1178,5 +1178,6 @@
   "Starting Blender for the sample…": "Arrancando Blender para la muestra…",
   "The sample could not be rendered.": "No se ha podido renderizar la muestra.",
   "The material on a one-metre sphere, rendered by Blender with the render's own steps (EEVEE, a light of its own: the model's light and the final engine may differ).": "El material en una esfera de un metro, renderizada por Blender con los mismos pasos del render (EEVEE y una luz propia: la luz del modelo y el motor final pueden ser distintos).",
-  "The light alone in a small room, rendered by Blender (EEVEE): its beam, colour, brightness, size and shadows. Its place and heading are the room's; an IES profile is not shown.": "La luz sola en una pequeña habitación, renderizada por Blender (EEVEE): su haz, color, intensidad, tamaño y sombras. El lugar y la orientación son los de la habitación; el perfil IES no se muestra."
+  "The light alone in a small room, rendered by Blender (EEVEE): its beam, colour, brightness, size and shadows. Its place and heading are the room's; an IES profile is not shown.": "La luz sola en una pequeña habitación, renderizada por Blender (EEVEE): su haz, color, intensidad, tamaño y sombras. El lugar y la orientación son los de la habitación; el perfil IES no se muestra.",
+"Opened in Blender with the whole scene. Edit the lights there and save (Ctrl+S): they come back here.": "Abierto en Blender con toda la escena. Edita ahí las luces y guarda (Ctrl+S): vuelven aquí."
 }

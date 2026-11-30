@@ -6,7 +6,7 @@ Actualitzat el 27-11-2026. Aquest és el document **mestre**; si tanqueu o obriu
 
 | Extensió | Carpeta | Repositori | Versió publicada |
 |---|---|---|---|
-| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.29.0 |
+| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.30.0 |
 | Render Studio Library | `asset_manager/` | `moominot/ingetrazo-skp-dc-import` | 0.8.0 |
 | Components dinàmics | `dc_tools/` | el mateix | 0.3.9 |
 | Fitxers .skp | `skp_dc_import/` | el mateix | 0.8.1 |
@@ -15,7 +15,7 @@ Als dos repositoris, `main` és la branca bona.
 
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
-- Catàleg `ingelibre/ingetrazo-extensions`: **#487** (Render Studio 0.29.0, amb captura nova), **#488** (Library 0.8.0), **#483** (dc_tools 0.3.9). Passen les proves; falta que un mantenidor les aprovi.
+- Catàleg `ingelibre/ingetrazo-extensions`: la petició de Render Studio 0.30.0 (les de 0.29.0, Library 0.8.0 i dc_tools 0.3.9 es varen acceptar el 27-11-2026).
 - IngeTrazo `ingelibre/ingetrazo`: **#1612** (Cut Opening: triar el pla enrasat amb la paret) i **#1590** (treure la marca a la secció que talla mostra el model sencer). Quan #1612 s'accepti, cal revisar `dc_tools`.
 - `vicc3d/dispersa-ingetrazo` **#1** (extensió d'un altre autor): selecció ràpida en models grans.
 - Ja acceptades: `ingelibre/ingetrazo` #1497 (traducció al català) i `iamahsanmehmood/openskp` #530.
@@ -35,21 +35,15 @@ Són còpies de feina de l'ordinador local, **sense revisar ni provar**. No les 
 | moominot/ingetrazo (*fork*) | `wip/wheel-guard-2026-11-25` | correcció del nucli perquè la roda no canviï valors (incidència #1483). Abans d'obrir cap PR, cal el vistiplau de l'usuari. Proves a mitges: les específiques passaven; no consta el resultat de la bateria sencera |
 | moominot/openskp (*fork*) | `feat/instanced-definition-attribute-dictionaries` | atributs de definició a l'escena instanciada. L'usuari vol fer-ne una proposta més endavant (importar .skp sense aplanar) |
 
-## Render Studio: a `main` però encara sense publicar (després de la 0.29.0)
+## Render Studio: després de la 0.30.0
 
-- «Edita al Blender» amb el mateix acabat que el model i esfera amb UV a mida real.
-- Finestres de Materials i Llums refetes (guia d'estil, 5 bis), mode expert amb ulls, ajustos fins, tipus Fullatge i **mostra renderitzada** per un Blender en segon pla.
-- Tauler: etiquetes damunt, grups replegats en obrir un dibuix, acordió; els renders es desen com a `renderStudio-data-hora`.
-- Corregit un tancament intermitent: **no moveu mai amb `setParent()` un control ja posat en una disposició** (feia malbé la memòria i el programa queia més tard, en buidar una llista). Hi ha una prova que ho vigila.
-
-Abans de publicar-ne una versió:
-
-- Traduir els textos nous als altres 18 idiomes (ara només en anglès, català i castellà; algunes claus han canviat de nom).
 - Provar-ho a fons dins el programa (tema fosc, finestres estretes: les mostres tenen amplada fixa; Materials, Llums i vista prèvia oberts alhora).
 - Les mostres no s'han comparat amb el render final i encara tenen una llum pròpia per afinar. Decidir si es treu l'esbós de la llum.
 - Desar configuracions amb nom a les finestres (ara només hi ha «Vista per defecte»).
 - Les icones noves són només a Render Studio; `icons.py` hauria de ser igual a totes les extensions.
 - La detecció de l'acabat del nucli llegeix «Marès» com a aigua (li falten lletres accentuades): correcció preparada per proposar a IngeTrazo, encara no enviada.
+- Les captures del `README` de les finestres de Materials i Llums són les d'abans.
+- Les traduccions als 18 idiomes que no són català ni castellà no les ha revisades cap parlant.
 
 ## Render Studio: pendent
 

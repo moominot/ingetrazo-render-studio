@@ -15,6 +15,24 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.0
+
+- **Materials window redone.** The list follows the model's selection when it opens; the settings are cards, with an
+  **Expert** page where every setting has an **eye** that says whether it also shows in the main page. New fine
+  settings: refraction index, varnish, sheen, relief height, roughness range, occlusion strength, tone variation,
+  translucency, **Break the repetition**, and a **Foliage** type.
+- **Lights window redone** in the same style, with its own Expert page.
+- **Rendered samples**: the chosen material on a sphere (grass grows on it) and the chosen light in a small room,
+  rendered by Blender in the background (EEVEE). They have a light of their own, so they can differ from the final
+  render.
+- **Edit in Blender** for a material gives the same finish as the render, on a sphere with true-size UVs, with the
+  camera and the live view ready.
+- **Panel**: labels above the fields; a drawing opens on the Main page with the groups folded (all but the presets);
+  groups work as an **accordion** (it can be switched off); the Expert search stays at the top.
+- Renders are saved as `renderStudio-date-time`.
+- Fixed a crash that could close IngeTrazo some time after using the extension, and the empty box of the light's
+  power unit.
+
 ## New in 0.29.0
 
 - **A simpler panel.** Every group is a card with its icon, which folds away, with flat buttons. There are no *Advanced*
@@ -77,7 +95,7 @@ Every look shares:
 
 **Materials…**, on the panel or in the menu, opens a simple material
 editor. The list shows the materials used in the model.
-**From the selection** jumps to the material of the selected face or group.
+It opens on the material of the selected face or group.
 
 ![The materials window: a grass material, with its picture, tile size, type, roughness, grass height and density](docs/materials_grass.png)
 
@@ -85,7 +103,7 @@ For each material you can:
 - start from a preset: matte plaster, satin paint, gloss lacquer, polished
   stone, concrete, brick, varnished or raw wood, fabric, brushed metal,
   chrome, clear or frosted glass, water, or a light panel;
-- set its **type**: generic, glass, water or glowing;
+- set its **type**: generic, glass, water, glowing, grass or foliage;
 - adjust **Roughness**, **Metal**, **Relief** and **Glow**, each with an optional map.
 
 Relief comes from the material's picture when it has one (mortar joints,
@@ -120,13 +138,11 @@ Fine ripples read as grain from far away; the default (0.8, about 7 waves a metr
 and makes the sun glint. Relief 0 gives a flat, mirror-like water. Materials saved before 0.8.0
 keep IngeTrazo's own ripples until their settings are changed here.
 
-### Cube preview
+### Rendered sample
 
-The material editor shows the material on a **one-metre cube**, drawn on the CPU, so it follows
-the sliders instantly and needs no Blender. It uses the picture and its tile size, the colour,
-the type (glass and water see-through, glowing ones with a halo) and the Roughness, Metal,
-Relief and Glow sliders. It is an approximation: the maps and Blender's lighting only show in
-the render.
+The material editor shows the material on a **sphere one metre across**, rendered by a Blender that stays in the
+background (EEVEE), with the render's own steps: maps, finish and grass included. It has a light of its own, so
+the model's light and the final engine can differ. It needs Blender.
 
 ### Change the picture, in the model
 
@@ -267,9 +283,10 @@ them to the imported materials by the picture's name.
 ## Lights
 
 The **Lights…** button of the panel (also **Render Studio lights…** in the menu) opens a window of its own, laid out like
-the materials one: the list and the adding on the left; on the right a sketch of the chosen light, its basic settings
-(name, kind, power, colour, beam or size, shadows) and, folded under *Advanced*, bulb size, soft edge, exact place and
-aim, IES profile and the lights on objects. *Edit in Blender…* (see [Edit in Blender](#edit-in-blender)) is for experts.
+the materials one: the list and the adding on the left; on the right a rendered sample of the chosen light (a sketch
+when there is no Blender) and its basic settings in cards (name, kind, power, colour, beam or size, shadows). The
+**Expert** page has every setting (bulb size, soft edge, exact place and aim, IES profile, the lights on objects),
+each with an eye to show it in the main page too. *Edit in Blender…* (see [Edit in Blender](#edit-in-blender)) is for experts.
 It places lights for the render, of
 the four kinds Blender has, and draws them in the 3D view: a bulb, a spot's cone, an area light's outline
 and the way it faces, a sun's rays; in their colour, grey when off. The Select tool picks them and Supr
