@@ -1622,7 +1622,32 @@ class StudioPanel(QWidget):
         self.refresh_camera()
         return box
 
+    def _follow_match_photo(self) -> None:
+        """Coming to a Camera from Photo scene puts its photo as the Fixed picture (once per arrival: what the person
+        then chooses stays, and is theirs to change)."""
+        photo = self.match_photo_path()
+        if photo == getattr(self, "_photo_seen", None):
+            return
+        self._photo_seen = photo
+        if not photo:
+            return
+        i = self.backdrop.findData(photo)
+        self.backdrop.blockSignals(True)
+        if i < 0:
+            i = self.backdrop.count() - 1             # before "Choose a file…"
+            self.backdrop.insertItem(i, Path(photo).name, photo)
+        self.backdrop.setCurrentIndex(i)
+        self.backdrop.blockSignals(False)
+        self._backdrop_prev = i
+        self.backdrop_fit.setCurrentIndex(max(0, self.backdrop_fit.findData("fill")))
+        self.bg_mode.setCurrentIndex(self.bg_mode.findData("picture"))
+        self._schedule_save()
+
     def refresh_camera(self) -> None:
+        try:
+            self._follow_match_photo()
+        except Exception:  # noqa: BLE001 - never stops the camera's follow
+            _log.exception("match photo not followed")
         cam = getattr(getattr(self.app, "viewport", None), "camera", None)
         if cam is None or not hasattr(cam, "projection_mode") or not self.isVisible():
             return
@@ -1771,6 +1796,7 @@ class StudioPanel(QWidget):
         ``settings_store`` for the format): saved a moment after each change,
         and put back when the document, or its tab, changes."""
         self._applying = False
+        self._register_scene_data()
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(700)
@@ -1818,6 +1844,27 @@ class StudioPanel(QWidget):
         self._known = self._stored_settings()
         if self._known is not None:
             self.apply_settings(self._known)
+
+    def _register_scene_data(self) -> None:
+        """Each scene keeps the look it was made with (IngeTrazo's per-scene extension data, core.scene_extras): making or
+        updating a scene stores the panel's settings in it, showing it puts them back. An IngeTrazo without that
+        feature goes on with one set of settings for the whole drawing."""
+        try:
+            from core import scene_extras
+        except ImportError:
+            return
+        scene_extras.register("render_studio", self._scene_capture, self._scene_recall)
+
+    def _scene_capture(self, _scene, _camera):
+        return self.settings_dict()
+
+    def _scene_recall(self, data, _scene) -> None:
+        """The settings a scene was saved with (none: a scene from before, the panel as it is)."""
+        if not data:
+            return
+        self.apply_settings(data)
+        # what the scene says about its background stands: the photo's follow does not undo it
+        self._photo_seen = self.match_photo_path()
 
     def _stored_settings(self):
         try:
@@ -2504,6 +2551,15 @@ class StudioPanel(QWidget):
         if not name:
             return None
         return {"name": name, "tile": round(self.ground_tile.value(), 3)}
+
+    def match_photo_path(self) -> str | None:
+        """The photo of a Camera from Photo scene while the 3D view shows it: the picture the model was matched to, which
+        the render must put behind it (the camera already comes with its shift). None when no photo is shown."""
+        vp = getattr(self.app, "viewport", None)
+        view = getattr(vp, "photo_view", None)
+        photo = getattr(view, "photo", None)
+        path = str(getattr(photo, "path", "") or "")
+        return path if path and Path(path).is_file() else None
 
     def backdrop_settings(self) -> dict | None:
         path = self.backdrop.currentData()

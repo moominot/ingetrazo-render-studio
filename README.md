@@ -15,6 +15,19 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.1
+
+- **Camera from Photo scenes render with their photo.** Coming to such a scene sets the background to *Fixed
+  picture* with the matched photo (once; you can change it afterwards), and the render takes the frame's own angle
+  of view and shape, so the picture lines up with what the 3D view shows. This also holds for any view with a frame
+  set in Camera Settings.
+- **Settings per scene** (needs an IngeTrazo with per-scene extension data,
+  [ingelibre/ingetrazo#1809](https://github.com/ingelibre/ingetrazo/pull/1809)): making or updating a scene keeps
+  the panel's settings in it, and showing the scene puts them back. Limits: a scene made before only gets them after
+  **Update**; the settings are kept for the panel as a whole (look, background, ground, output...), not for
+  materials or lights, which stay shared by the drawing; sheets and video exports do not change the panel. In an
+  older IngeTrazo nothing changes: one set of settings for the drawing.
+
 ## New in 0.30.0
 
 - **Materials window redone.** The list follows the model's selection when it opens; the settings are cards, with an

@@ -278,6 +278,9 @@ class OutputTab(QWidget):
     def view_aspect(self) -> float:
         vp = getattr(getattr(self.panel, "app", None), "viewport", None)
         try:
+            frame = getattr(getattr(vp, "camera", None), "frame_aspect", None)    # a matched photo's, or a set frame's shape
+            if frame:
+                return max(0.2, float(frame))
             return max(0.2, vp.width() / max(1, vp.height()))
         except Exception:  # noqa: BLE001
             return 16 / 9

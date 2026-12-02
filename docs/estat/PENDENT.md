@@ -6,7 +6,7 @@ Actualitzat el 27-11-2026. Aquest és el document **mestre**; si tanqueu o obriu
 
 | Extensió | Carpeta | Repositori | Versió publicada |
 |---|---|---|---|
-| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.30.0 |
+| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.30.1 |
 | Render Studio Library | `asset_manager/` | `moominot/ingetrazo-skp-dc-import` | 0.8.0 |
 | Components dinàmics | `dc_tools/` | el mateix | 0.3.9 |
 | Fitxers .skp | `skp_dc_import/` | el mateix | 0.8.1 |

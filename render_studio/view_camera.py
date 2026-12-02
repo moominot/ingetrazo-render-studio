@@ -24,10 +24,31 @@ def frame_shift(camera) -> tuple[float, float]:
         return 0.0, 0.0
 
 
+def frame_ratio(camera) -> float:
+    """How tall the camera's frame (a matched photo's, or Camera Settings ▸ Frame) is next to the 3D view: 1 when it fills the
+    view, less when the view is wider than the frame and leaves bands at its sides. The view's field of view is the VIEW's;
+    the picture is only what lies inside the frame."""
+    aspect = getattr(camera, "frame_aspect", None)
+    if not aspect:
+        return 1.0
+    try:
+        from core.camera import frame_rect
+        rect = frame_rect(float(camera.aspect), 1.0, aspect)
+        return min(1.0, float(rect[3])) if rect is not None else 1.0
+    except Exception:  # noqa: BLE001 - no frame maths: the view as it is
+        return 1.0
+
+
 def camera_dict(camera) -> dict:
-    """IngeTrazo's ``camera_dict`` with the two-point view's level sight line and the frame's shift."""
+    """IngeTrazo's ``camera_dict`` with the two-point view's level sight line and the frame's shift, and the angle of view of
+    the FRAME (what the picture shows), not of the whole 3D view."""
+    import math
     from core import render_blender as rb
     out = rb.camera_dict(camera)
+    ratio = frame_ratio(camera)
+    if ratio < 0.9999 and getattr(camera, "perspective", True):
+        out["fov_deg"] = math.degrees(2.0 * math.atan(ratio * math.tan(math.radians(out["fov_deg"]) / 2.0)))
+        out["half_height"] = out["half_height"] * ratio
     level_of = getattr(camera, "_level_forward", None)
     level = level_of() if callable(level_of) else None
     if level is not None:
