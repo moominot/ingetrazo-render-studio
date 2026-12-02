@@ -29,7 +29,10 @@ cases = {
              "Hierba", "Rasen", "Pelouse", "Relva"],
     "meadow": ["Herba alta", "Hierba_alta", "Tall grass", "GrassLong", "Prat", "Prado", "Meadow"],
     "light": ["Llum", "Luz", "LED panel", "Neon", "Làmpada", "Lámpara", "Emissive_white", "Glow"],
-    None: ["Marbre", "Mármol", "Marble_07", "Formigó", "Paret", "Light grey", "Light wood", "Glasur", "Seat",
+    "foliage": ["Fulles", "Fullatge", "Hojas", "Follaje", "Foliage_01", "Leaves", "Feuillage", "Blätter", "Folhagem",
+                "Mata rodona florida - leaves", "Mata rodona florida - leaves (dark)", "Arbust - leaves (light)"],
+    None: ["Fulla de porta", "Hoja de puerta", "Door leaf", "Leaf", "Fulleret", "Leavening", "Plant - stems",
+           "Mata rodona florida - flowers","Marbre", "Mármol", "Marble_07", "Formigó", "Paret", "Light grey", "Light wood", "Glasur", "Seat",
            "Ledge", "Lampshade_fabric", "Pratique", "Herbal", "Mariner", "Granit", "Brick_01", "Vidal", ""],
 }
 for want, names in cases.items():
@@ -40,6 +43,10 @@ ok(D("Gespa", "water.jpg") == "lawn", "…the name first")
 s = M.detected_spec("Aigua")
 ok(s["type"] == "water" and "ripple_size" in s and "transparency" not in s and s.get("detected"),
    "a detected water: the Water preset, without touching the model's transparency")
+fol = M.detected_spec("Mata - leaves (dark)")
+ok(fol["type"] == "foliage" and fol["translucency"] == 0.5 and fol.get("detected") and fol["preset"] == "foliage",
+   "leaves are detected as Foliage, with its translucency")
+ok(M.detected_spec("Mata - stems") is None and M.detected_spec("Mata - flowers") is None, "stems and flowers are not")
 ok(M.detected_spec("Gespa")["grass_density"] == 260 and M.detected_spec("Herba alta")["grass_height"] == 0.30,
    "grass gets the Lawn preset, tall grass the Tall grass one")
 
