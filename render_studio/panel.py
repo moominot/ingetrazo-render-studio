@@ -475,8 +475,8 @@ class _shared_copies:
         real = self.saved = gltf.save_glb
         _log.info("model exported with its copies shared")
 
-        def save_glb(scene, path, face_me=None, only=None):
-            return real(scene, path, None, only)
+        def save_glb(scene, path, face_me=None, only=None, **kwargs):
+            return real(scene, path, None, only, **kwargs)   # whatever else a newer IngeTrazo asks for
         gltf.save_glb = save_glb
         return self
 

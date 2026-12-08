@@ -40,7 +40,7 @@ ok(base_mesh_faces == 8, "…while the shared mesh has only 8")
 
 calls = []
 real = gltf.save_glb
-def recorder(sc, path, face_me=None, only=None):
+def recorder(sc, path, face_me=None, only=None, **kw):
     calls.append(face_me)
     Path(path).write_bytes(b"glb")
 gltf.save_glb = recorder
@@ -56,6 +56,16 @@ try:
     P.write_studio_job(scene, cam, tmp / "big", "clear", {}, engine="eevee", quality=0, width=320, height=200)
     ok(len(calls) == 2 and calls[-1] is None, "a big model is exported with its copies shared (no camera)")
     ok(gltf.save_glb is recorder, "…and the writer is put back")
+
+    # a newer IngeTrazo passes its writer more arguments: they reach it, the camera still dropped
+    got = []
+    gltf.save_glb = lambda sc, path, face_me=None, only=None, **kw: got.append((face_me, kw))
+    newer = gltf.save_glb
+    with P._shared_copies(scene):
+        gltf.save_glb(scene, str(tmp / "newer.glb"), face_me=cam, by_object=True, linear_colors=True)
+    ok(got == [(None, {"by_object": True, "linear_colors": True})], f"the writer's newer arguments pass through ({got})")
+    ok(gltf.save_glb is newer, "…and the writer is put back")
+    gltf.save_glb = recorder
 
     # the live view's reload with the model kept does not export again
     (tmp / "big" / "model.glb").write_bytes(b"glb")

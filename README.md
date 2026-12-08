@@ -15,6 +15,13 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.2
+
+- **Leaves are recognised by name** (foliage, leaves, fulles, hojas, feuillage, Blätter…) and get the new
+  **Foliage** preset, where the light comes through them.
+- **Ready for the next IngeTrazo:** big models, exported with their copies shared, no longer trip on the new
+  arguments IngeTrazo's model writer takes.
+
 ## New in 0.30.1
 
 - **Camera from Photo scenes render with their photo.** Coming to such a scene sets the background to *Fixed
