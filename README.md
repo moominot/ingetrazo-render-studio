@@ -15,6 +15,13 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.3
+
+- **Integrated AMD graphics no longer hang the live view.** On a Radeon 780M, 680M, 890M, Vega... Cycles through HIP
+  could crash the graphics driver and the whole desktop session. They are no longer counted as a graphics card, so
+  *Automatic* picks EEVEE there, which runs fine. Discrete cards (RX, PRO, VII) are counted as before.
+  `INGETRAZO_BLENDER_IGPU=1` counts the integrated card anyway. (Thanks to Marco Sumari.)
+
 ## New in 0.30.2
 
 - **Leaves are recognised by name** (foliage, leaves, fulles, hojas, feuillage, Blätter…) and get the new
