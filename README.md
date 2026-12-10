@@ -15,6 +15,12 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.4
+
+- **White clouds again.** With the next IngeTrazo (the one whose day sky lights the model differently from what the
+  camera sees) the clouds came out dark grey. The same change affected the horizon haze of the ground and the
+  illuminance (lux) calibration.
+
 ## New in 0.30.3
 
 - **Integrated AMD graphics no longer hang the live view.** On a Radeon 780M, 680M, 890M, Vega... Cycles through HIP
