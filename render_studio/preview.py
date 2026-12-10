@@ -49,12 +49,12 @@ QFrame#rs_window_bar QToolButton::menu-button {{ border: none; border-left: 1px 
 QFrame#rs_window_bar QToolButton::menu-button:hover {{ background: rgba(128,128,128,60); }}
 QFrame#rs_window_bar QToolButton::menu-arrow {{ width: 8px; height: 8px; }}
 QFrame#rs_window_bar QToolButton[primary="true"], QFrame#rs_window_bar QPushButton[primary="true"] {{
-    background: rgba({r},{g},{b},70); }}
+    background: palette(button); border: 1px solid rgb({r},{g},{b}); }}
 QFrame#rs_window_bar QToolButton[primary="true"]:hover, QFrame#rs_window_bar QPushButton[primary="true"]:hover {{
-    background: rgba({r},{g},{b},120); }}
-QFrame#rs_window_bar QToolButton[primary="true"]:disabled {{ background: rgba(128,128,128,20); }}
-QFrame#rs_window_bar QToolButton:checked {{ background: rgba({r},{g},{b},80); }}
-QFrame#rs_window_bar QToolButton:checked:hover {{ background: rgba({r},{g},{b},120); }}
+    background: palette(light); }}
+QFrame#rs_window_bar QToolButton[primary="true"]:disabled {{ background: transparent; border: 1px solid palette(mid); }}
+QFrame#rs_window_bar QToolButton:checked {{ background: palette(button); border: 1px solid rgb({r},{g},{b}); }}
+QFrame#rs_window_bar QToolButton:checked:hover {{ background: palette(light); }}
 QFrame#rs_window_bar QToolButton[square="true"] {{ padding: 0px; }}
 """
 #: The narrowest the window goes; below what the bar's words need, the quality and «New scene…» show their icons alone.
@@ -77,7 +77,7 @@ class ImageWindow(QWidget):
     def __init__(self, parent=None, panel=None):
         super().__init__(parent, Qt.Window)
         self.panel = panel
-        self.setWindowTitle("Render Studio")
+        self.setWindowTitle(tr("Render Studio"))
         self.setMinimumWidth(MIN_WINDOW_WIDTH)
         self._compact, self._full_bar, self._scene_words = False, 0, ""
         self.resize(1100, 780)
@@ -621,7 +621,7 @@ class ImageWindow(QWidget):
     # -- the way back to the panel ------------------------------------------------------------
     def show_panel(self) -> None:
         """Render Studio's panel in view, and IngeTrazo's window in front. This window belongs to that one, so it stays
-        above it: when it covers the panel it moves beside it (or, with no room beside it, is minimised)."""
+        above it: when it covers the panel it moves beside it (with no room beside it, as narrow as it goes, at the screen's edge)."""
         if self.panel is None:
             return
         from .toolbar import show_dock
@@ -649,14 +649,18 @@ class ImageWindow(QWidget):
         room = max((left, right), key=lambda r: r.width())
         frame_w = mine.width() - self.width()
         frame_h = mine.height() - self.height()
-        if room.width() - frame_w < max(self.minimumSizeHint().width(), 640):
-            self.showMinimized()
-            return
         if self.isMaximized() or self.isFullScreen():
             self.showNormal()
-        width = min(self.width(), room.width() - frame_w)
+        # With too little room beside the panel it stays a window, as narrow as it goes and at the screen's edge,
+        # covering as little of the panel as it can: minimised, a window that belongs to another one shrinks to a bare
+        # title bar on Windows (and showing the preview again did not bring it back).
+        narrowest = max(self.minimumWidth(), self.minimumSizeHint().width())
+        width = max(narrowest, min(self.width(), room.width() - frame_w))
         height = min(self.height(), room.height() - frame_h)
-        x = room.right() + 1 - width - frame_w if room is left else room.left()
+        if room is left:
+            x = max(screen.left(), room.right() + 1 - width - frame_w)
+        else:
+            x = min(room.left(), screen.right() + 1 - width - frame_w)
         y = max(room.top(), min(mine.top(), room.bottom() + 1 - height - frame_h))
         self.resize(width, height)
         self.move(x, y)

@@ -3713,6 +3713,12 @@ def _expose(scene, job):
                      float(st.get("fog", 0.0)), float(st.get("fog_start", 30.0)), float(st.get("exposure_target", 0.2)) < 0.1,
                      float(st.get("ao", 0.0)), float(st.get("ao_distance", 1.0)), st.get("fog_drawing"))
     say("exposure", round(scene.view_settings.exposure, 2))
+    if job.get("backdrop") and "tune_backdrop" in core:
+        # IngeTrazo 0.6.5+: the drone photo shows in its own colours under this look, exposure and white balance.
+        try:
+            core["tune_backdrop"](scene)
+        except Exception as exc:                       # never lose the render over it
+            say("photo not tuned", exc)
 
 
 def replace_studio_lights(scene, lights):
@@ -3914,6 +3920,12 @@ def build(job):
         core["add_lights"](scene, job.get("lights") or [])
     if ground:
         make_ground(scene, ground, st)
+    if job.get("backdrop") and "add_backdrop" in core:
+        # IngeTrazo 0.6.5+: the drone survey and the reference images the view shows, in their place and colours.
+        try:
+            core["add_backdrop"](scene, job["backdrop"], job.get("ambience", "day"))
+        except Exception as exc:                       # never lose the render over it
+            say("survey and images failed", exc)
     if ((st.get("style") or {}).get("mode") not in (None, "none") or float((st.get("style") or {}).get("width") or 0.0) > 0.0
             or (st.get("style") or {}).get("parts")):
         try:

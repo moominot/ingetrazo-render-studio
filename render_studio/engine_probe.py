@@ -20,8 +20,7 @@ _log = logging.getLogger(__name__)
 _SETTING = "render_studio/gpu_probe2"
 _MARK = "RENDERSTUDIO GPU"
 #: The same backends, in the same order, as IngeTrazo's render script (render_scene.set_engine).
-#: An integrated AMD graphics through HIP does not count: Cycles there can hang the card and close the desktop session
-#: (seen on a Radeon 780M). Same test as IngeTrazo's resources/blender/render_scene.py; INGETRAZO_BLENDER_IGPU=1 allows it.
+#: An integrated AMD graphics through HIP does not count (render_scene.integrated_amd: Cycles there can hang the card).
 SCRIPT = f"""
 import os, re
 import bpy

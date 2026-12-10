@@ -13,7 +13,7 @@ their full models, placed by Blender as instances (proxies.py).
 """
 from __future__ import annotations
 
-__version__ = "0.30.4"
+__version__ = "0.30.5"
 
 import logging
 import os
@@ -34,8 +34,7 @@ class _Later:
             panel._follow_toggled(key, on)
         else:
             from PySide6.QtCore import QSettings
-            from .toolbar import _SETTINGS
-            QSettings().setValue(_SETTINGS + key, bool(on))
+            QSettings().setValue("render_studio/" + key, bool(on))
 
     def __getattr__(self, name):
         return getattr(self._make(), name)
@@ -47,9 +46,11 @@ def setup(app):
     from PySide6.QtCore import QEvent, QObject, QTimer
     from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-    from . import light_view
+    from .i18n import show_name_as, tr, translate_on_show
+    # A program that includes Render Studio may show it by a name of its own (IngeTrazo: «Render»).
+    show_name_as("Render Studio", getattr(app, "display_name", None), keep=("Render Studio Library",))
     from . import lights as L
-    from .i18n import tr, translate_on_show
+    from . import light_view
     from .icons import panel_icon
     from .toolbar import Commands
 
@@ -59,7 +60,7 @@ def setup(app):
     host.setObjectName("render_studio_host")
     box = QVBoxLayout(host)
     box.setContentsMargins(0, 0, 0, 0)
-    state = {"panel": None, "failed": False, "viewport": None}
+    state = {"panel": None, "failed": False}
     commands = None
 
     def built():
@@ -74,7 +75,7 @@ def setup(app):
             except Exception:
                 state["failed"] = True
                 _log.exception("could not build the panel")
-                box.addWidget(QLabel(tr("Render Studio could not start (see the log).")))
+                box.addWidget(QLabel("Render Studio: error (see the log)"))
                 raise
             box.addWidget(panel)
             state["panel"] = panel
@@ -85,13 +86,13 @@ def setup(app):
     def build_now():
         if state["panel"] is None and not state["failed"]:
             make()
-            viewport = state["viewport"] or getattr(app, "viewport", None)
+            viewport = getattr(app, "viewport", None)
             if viewport is not None:
                 viewport.update()                  # the document's lights, drawn now that the panel can
 
     def make_soon():
         if state["panel"] is None and not state["failed"]:
-            QTimer.singleShot(0, build_now)
+            QTimer.singleShot(0, host, build_now)
 
     class _BuildOnShow(QObject):
         def eventFilter(self, _obj, event):
@@ -104,7 +105,7 @@ def setup(app):
     host.studio_panel = make                       # for whoever needs the panel itself (tests, the self-test)
 
     later = _Later(app, make, built)
-    commands = Commands(later, parent=host, host=host)
+    commands = Commands(later, parent=host)
     dock = app.add_panel(tr("Render Studio"), host, start_hidden=True,
                          **panel_icon(app, "render_studio"))
     app.add_menu_action(tr("Render Studio…"), lambda: app.show_panel(dock),
@@ -127,7 +128,6 @@ def setup(app):
         panel = built()
         if panel is None:
             if not state["failed"] and L.all_lights(viewport.scene):
-                state["viewport"] = viewport
                 make_soon()
             return
         light_view.draw(panel.lights_tab, viewport, painter)

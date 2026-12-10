@@ -156,7 +156,9 @@ win.panel_btn.click(); qa.processEvents()
 from PySide6.QtCore import QRect
 where = QRect(panel.mapToGlobal(QPoint(0, 0)), panel.size())
 ok(shown == [dock] and panel.isVisible(), "«Panel» shows Render Studio's tab, even if it was closed")
-ok(win.isMinimized() or not win.frameGeometry().intersects(where), f"…and the window no longer covers it ({'minimised' if win.isMinimized() else 'beside it'})")
+# (with no room beside it: as narrow as it goes, at the edge — never minimised to a bare title bar)
+ok(not win.isMinimized() and (not win.frameGeometry().intersects(where) or win.width() <= max(win.minimumWidth(), win.minimumSizeHint().width())),
+   "…and the window stays a window, out of its way as far as there is room")
 win.showNormal(); win.resize(1200, 760); qa.processEvents()
 
 # the bar at the top, the messages at the bottom

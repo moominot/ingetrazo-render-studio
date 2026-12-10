@@ -10,7 +10,7 @@ import logging
 
 from PySide6.QtCore import QEvent, QObject, QSettings, QTimer
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QMessageBox, QToolBar, QWidget
+from PySide6.QtWidgets import QApplication, QMessageBox, QToolBar
 
 from . import icons
 from .i18n import tr
@@ -51,14 +51,10 @@ class _FitWhenFloating(QObject):
 
 
 class Commands:
-    def __init__(self, panel, parent=None, host=None):
-        """``panel`` may be a stand-in that builds the real one when first used (``__init__.setup``): then ``parent`` owns the
-        actions (a QObject that exists already) and ``host`` is the widget that sits in the side tab."""
+    def __init__(self, panel, parent=None):
         self.panel = panel
-        self._parent = parent if parent is not None else panel
-        self._host = host if host is not None else panel
-        self.studio = self._action("render_studio", "Render Studio", "Opens the Render Studio panel.",
-                                   lambda: show_dock(panel, self._host))
+        self._parent = parent if parent is not None else panel     # the actions' owner: a QObject
+        self.studio = self._action("render_studio", "Render Studio", "Opens the Render Studio panel.", lambda: show_dock(panel, panel))
         self.preview = self._action("preview", "Open preview", "A live view of the scene that you can zoom and move, with Render.",
                                     lambda: panel.open_preview())
         self.follow_changes = self._toggle(
@@ -178,8 +174,7 @@ def search_manager(window, text: str, tries: int = 50) -> None:
 
 def ask_install(panel, can_open: bool) -> bool:
     """«The Library is not installed»: True when the person asks for the extension manager."""
-    window = getattr(panel.app, "window", None)
-    box = QMessageBox(window if window is not None else (panel if isinstance(panel, QWidget) else None))
+    box = QMessageBox(getattr(panel.app, "window", None) or panel)
     box.setIcon(QMessageBox.Information)
     box.setWindowTitle(tr("Render Studio Library"))
     box.setText(tr("Render Studio Library is not installed."))
