@@ -10,7 +10,7 @@ import logging
 
 from PySide6.QtCore import QEvent, QObject, QSettings, QTimer
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QMessageBox, QToolBar
+from PySide6.QtWidgets import QApplication, QMessageBox, QToolBar, QWidget
 
 from . import icons
 from .i18n import tr
@@ -51,9 +51,14 @@ class _FitWhenFloating(QObject):
 
 
 class Commands:
-    def __init__(self, panel):
+    def __init__(self, panel, parent=None, host=None):
+        """``panel`` may be a stand-in that builds the real one when first used (``__init__.setup``): then ``parent`` owns the
+        actions (a QObject that exists already) and ``host`` is the widget that sits in the side tab."""
         self.panel = panel
-        self.studio = self._action("render_studio", "Render Studio", "Opens the Render Studio panel.", lambda: show_dock(panel, panel))
+        self._parent = parent if parent is not None else panel
+        self._host = host if host is not None else panel
+        self.studio = self._action("render_studio", "Render Studio", "Opens the Render Studio panel.",
+                                   lambda: show_dock(panel, self._host))
         self.preview = self._action("preview", "Open preview", "A live view of the scene that you can zoom and move, with Render.",
                                     lambda: panel.open_preview())
         self.follow_changes = self._toggle(
@@ -77,13 +82,13 @@ class Commands:
         self.follow_changes.toggled.connect(self._update_enable)
 
     def _action(self, key: str, text: str, tip: str, slot) -> QAction:
-        act = QAction(icons.icon(key), tr(text), self.panel)
+        act = QAction(icons.icon(key), tr(text), self._parent)
         act.setToolTip(f"{tr(text)} — {tr(tip)}")
         act.triggered.connect(lambda _checked=False: slot())
         return act
 
     def _toggle(self, key: str, text: str, setting: str, tip: str) -> QAction:
-        act = QAction(icons.icon(key), tr(text), self.panel)
+        act = QAction(icons.icon(key), tr(text), self._parent)
         act.setToolTip(f"{tr(text)} — {tr(tip)}")
         act.setCheckable(True)
         act.setChecked(str(QSettings().value(_SETTINGS + setting, "true")).lower() in ("true", "1"))
@@ -173,7 +178,8 @@ def search_manager(window, text: str, tries: int = 50) -> None:
 
 def ask_install(panel, can_open: bool) -> bool:
     """«The Library is not installed»: True when the person asks for the extension manager."""
-    box = QMessageBox(getattr(panel.app, "window", None) or panel)
+    window = getattr(panel.app, "window", None)
+    box = QMessageBox(window if window is not None else (panel if isinstance(panel, QWidget) else None))
     box.setIcon(QMessageBox.Information)
     box.setWindowTitle(tr("Render Studio Library"))
     box.setText(tr("Render Studio Library is not installed."))
