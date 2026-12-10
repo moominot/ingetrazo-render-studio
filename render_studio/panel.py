@@ -45,6 +45,14 @@ from .widgets import SliderRow
 
 _log = logging.getLogger(__name__)
 _SETTINGS = "render_studio/"
+
+
+def bring_back(win) -> None:
+    """Show ``win`` as a window: show() alone leaves a minimised one minimised (on Windows, a bare title bar)."""
+    if win.isMinimized():
+        win.showNormal()
+    win.show()
+
 HERE = Path(__file__).resolve().parent
 _CHOOSE = "__choose__"
 HDRI_FILTER = "360° images (*.hdr *.exr *.jpg *.jpeg *.png)"
@@ -415,6 +423,10 @@ def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, 
     data = json.loads(job.read_text(encoding="utf-8"))
     if out_of_file and ground:
         data["ground"] = ground_block
+        around = data.get("backdrop") or {}
+        if ground_block is not None and around.get("low") is not None:
+            # Under the drone photo and the base map, never through them (as write_job does).
+            ground_block["z"] = min(ground_block["z"], around.get("ground_below", around["low"] - 0.002))
     data["camera"] = view_camera.camera_dict(camera)       # with the two-point view's level sight line and frame shift
     if output is not None and not live:
         # The final file: the PNG Blender always writes (the preview window reads it) is it
@@ -535,7 +547,7 @@ class _ReusedProc:
 class StudioPanel(QWidget):
     finished = Signal(object)            # Path of the image, or None
 
-    def __init__(self, app):
+    def __init__(self, app, commands=None):
         super().__init__()
         self.app = app
         self.proc = None
@@ -543,7 +555,8 @@ class StudioPanel(QWidget):
         self.window = None
         self._log_lines = []
         self.setObjectName("render_studio_panel")
-        self.commands = Commands(self)                # the toolbar's, which also hold the live view's two switches
+        # The toolbar's, which also hold the live view's two switches; made before the panel when it is built later (setup).
+        self.commands = commands if commands is not None else Commands(self)
         st = QSettings()
         lang = _lang()
         outer = QVBoxLayout(self)
@@ -1420,7 +1433,7 @@ class StudioPanel(QWidget):
         win = self.preview()
         if self.proc is None and win.mode != "final":
             win.set_mode("preview")
-        win.show()
+        bring_back(win)
         win.raise_()
         win.activateWindow()
         if self.proc is None and win.mode == "preview":
@@ -2712,8 +2725,8 @@ class StudioPanel(QWidget):
         camera = self.render_camera()             # the preview's view when it keeps one (Follow the camera off)
         win = self.preview()
         self._direct = not win.isVisible()        # from the panel, no preview open: its window only shows this render
-        if self._direct:
-            win.show()
+        if self._direct or win.isMinimized():
+            bring_back(win)
             win.raise_()
         # Say at once that something is happening (the export of a big model and the live Blender
         # shutting down take seconds before Blender reports any progress).
@@ -3171,6 +3184,6 @@ class StudioPanel(QWidget):
         r = getattr(self, "rendered", None)
         win.set_rendered_file(r["file"] if r and not output.retouchable(r["format"]) else None,
                               output.FORMATS[r["format"]][0] if r else "")
-        win.show()
+        bring_back(win)
         win.raise_()
         self.finished.emit(self.output)
