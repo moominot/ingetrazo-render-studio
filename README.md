@@ -15,6 +15,14 @@ newer) and saved under IngeTrazo's own key (`render/blender_path`), so the Rende
 
 Render Studio speaks every language IngeTrazo does: English, Español, Català, Português (Brasil), 简体中文, 正體中文, Italiano, Bahasa Indonesia, Français, Deutsch, Polski, Русский, Tiếng Việt, ລາວ, ไทย, 日本語, 한국어, Українська, العربية, Български and Türkçe. It follows the language chosen in IngeTrazo; a text without a translation shows in English.
 
+## New in 0.30.5
+
+- **Everything in the copy that comes with IngeTrazo 0.6.5**, so installing or updating from the extension manager takes
+  nothing away: the panel is built when first needed (a quicker start), the menus under the Render and Save picture
+  arrows read in the interface language, the drone photo and the base map go to Blender, the panel and the window wear
+  IngeTrazo's theme, and it is shown as «Render» there. (Thanks to Marco Sumari.)
+- White clouds under the new day sky, as in 0.30.4.
+
 ## New in 0.30.4
 
 - **White clouds again.** With the next IngeTrazo (the one whose day sky lights the model differently from what the
