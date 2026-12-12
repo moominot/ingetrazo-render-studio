@@ -67,11 +67,11 @@ ok(np.array_equal(w.shown, base), "fog back to 0: the picture as rendered")
 set_value(w.dist["dof"], 1.0); qa.processEvents()
 ok(w.shown[130:360].astype(float).std() < base[130:360].astype(float).std(), "depth of field blurs the busy ground")
 focus_row = 250
-w._focus_picked(0.5, focus_row / H)
+w.focus_btn.setChecked(True); w._focus_picked(0.5, focus_row / H)
 ok(abs(w.focus - float(depth[focus_row, W // 2])) < 1.0, f"Focus then a click: the distance at that point ({w.focus:.1f} m)")
 rows = w.shown[focus_row - 3:focus_row + 3].astype(float).std(), w.shown[130:160].astype(float).std()
 ok(rows[0] > rows[1], "…the row in focus is sharper than the one far from it")
-w._focus_picked(0.5, 0.1)
+w.focus_btn.setChecked(True); w._focus_picked(0.5, 0.1)
 ok(abs(w.focus - float(depth[focus_row, W // 2])) < 1.0, "a click on the sky does not change the focus")
 
 # --- a new sky

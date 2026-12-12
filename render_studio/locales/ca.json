@@ -1201,5 +1201,9 @@
 "Blur": "Desenfocament",
 "How blurred what is out of focus gets: 0 is none (click “Focus” and then the picture to choose what stays sharp)": "Quant es desenfoca el que és fora de focus: 0 és gens (prem «Focus» i després la imatge per triar què queda nítid)",
 "Sharp zone": "Zona nítida",
-"How far in front of and behind the focus it stays sharp, as a share of its distance": "Fins on, davant i darrere del focus, es manté nítid, en proporció a la seva distància"
+"How far in front of and behind the focus it stays sharp, as a share of its distance": "Fins on, davant i darrere del focus, es manté nítid, en proporció a la seva distància",
+"Then click the preview where it should be sharp: the focal point becomes the distance of what you click": "Després clica la vista prèvia on ha de quedar nítid: el punt focal passa a ser la distància del que cliques",
+"Click the preview where it should be sharp.": "Clica la vista prèvia on ha de quedar nítid.",
+"There is no model there: click on something of the model.": "Aquí no hi ha model: clica alguna cosa del model.",
+"Focused at {d:.1f} m.": "Enfocat a {d:.1f} m."
 }

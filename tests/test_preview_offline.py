@@ -230,5 +230,29 @@ fw, fs = LV.quality_numbers("fast", "quick", 4); hw, hs = LV.quality_numbers("hi
 ok(fw < 1.0 and fs < 4 and hw > 1.0 and hs > 4, f"fast is smaller and rougher, high bigger and cleaner ({fw},{fs} / {hw},{hs})")
 ok(LV.quality_numbers("fast", "motion", 1)[1] == 1, "…never fewer than one sample")
 ok([panel.preview_quality.itemData(i) for i in range(3)] == ["fast", "normal", "high"], "the Quality group offers the preview's quality")
+# --- Focus (Camera group): the next click on the preview sets the focal point to the distance of the model under it
+from render_studio.widgets import set_value as _set, value as _val
+panel.window.set_mode("preview")
+ok(hasattr(panel, "focus_pick") and not panel.focus_pick.isChecked() and not panel.focus_pick.icon().isNull(), "Camera group: a Focus button with an icon")
+nav = panel.window.view.navigator
+if nav is None:
+    ok(False, "the preview has a navigator")
+else:
+    asked = []
+    nav.focus_at = lambda fx, fy: (asked.append((fx, fy)), 12.34)[1]
+    _set(panel.sliders["dof"], 0.0); _set(panel.sliders["focus"], 0.0)
+    panel.focus_pick.setChecked(True); qa.processEvents()
+    ok(panel.window.view.pick_mode, "Focus on: the preview's next click picks, and moves nothing")
+    panel.window.view.picked.emit(0.4, 0.6); qa.processEvents()
+    ok(asked == [(0.4, 0.6)] and abs(_val(panel.sliders["focus"]) - 12.34) < 0.3, f"…the click sets the focal point ({_val(panel.sliders['focus']):.1f} m)")
+    ok(_val(panel.sliders["dof"]) > 0.0, "…and puts some depth of field on, since a focal point does nothing without it")
+    ok(not panel.focus_pick.isChecked() and not panel.window.view.pick_mode, "…then Focus is off again")
+    _set(panel.sliders["dof"], 0.7)
+    nav.focus_at = lambda fx, fy: None
+    panel.focus_pick.setChecked(True); panel.window.view.picked.emit(0.1, 0.1); qa.processEvents()
+    ok(panel.focus_pick.isChecked() and abs(_val(panel.sliders["focus"]) - 12.34) < 0.3 and abs(_val(panel.sliders["dof"]) - 0.7) < 0.01, "a click on sky or ground changes nothing, and Focus stays on to try again")
+    panel.focus_pick.setChecked(False)
+    ok(not panel.window.view.pick_mode, "turning it off: the preview moves the camera again")
+
 print(f"\n{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

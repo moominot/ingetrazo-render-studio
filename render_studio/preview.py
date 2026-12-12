@@ -437,6 +437,8 @@ class ImageWindow(QWidget):
         parent_layout.addWidget(self.dist_box)
 
     def _focus_picked(self, fx: float, fy: float) -> None:
+        if not self.focus_btn.isChecked():              # (the panel's Focus is the one asking)
+            return
         self.focus_btn.setChecked(False)
         if self.depth is None:
             return

@@ -88,6 +88,17 @@ class Navigator:
             _log.debug("no pivot under the pointer", exc_info=True)
         return pivot, depth
 
+    def focus_at(self, fx: float, fy: float):
+        """The distance (metres, along the view direction: what the camera focuses at) of the model under the point ``(fx, fy)`` of the
+        picture, as shares of its width and height; ``None`` on sky and ground, or in an IngeTrazo that cannot say."""
+        try:
+            with self._as_viewports_camera() as vp:
+                point = vp._model_point_at(*self._in_viewport(fx, fy))
+                return None if point is None else vp._depth_of(point)
+        except Exception:  # noqa: BLE001 - another IngeTrazo: no focus by click
+            _log.debug("no model point under the pointer", exc_info=True)
+            return None
+
     def orbit(self, dx: float, dy: float, height: float, pivot=None) -> None:
         if getattr(self._viewport(), "_invert_orbit_y", False):
             dy = -dy

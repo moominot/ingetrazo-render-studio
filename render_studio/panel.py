@@ -1740,6 +1740,13 @@ class StudioPanel(QWidget):
         form.addRow(self.fov_note)
         for key in ("dof", "focus"):                    # depth of field and the focal point
             form.addRow(self._cam_labels[key], self.slider_rows[key])
+        self.focus_pick = QPushButton("Focus")
+        self.focus_pick.setCheckable(True)
+        self.focus_pick.setIcon(icons.icon("preview"))
+        self.focus_pick.setMinimumHeight(28)
+        self.focus_pick.setToolTip("Then click the preview where it should be sharp: the focal point becomes the distance of what you click")
+        self.focus_pick.toggled.connect(self._focus_pick_toggled)
+        form.addRow(self.focus_pick)
         lay.addLayout(form)
         self._cam_timer = QTimer(self)                   # the camera moves by many hands: follow it while the panel is shown
         self._cam_timer.setInterval(500)
@@ -1747,6 +1754,34 @@ class StudioPanel(QWidget):
         self._cam_timer.start()
         self.refresh_camera()
         return box
+
+    def _focus_pick_toggled(self, on: bool) -> None:
+        """Focus: the next click on the preview sets the focal point to the distance of the model under it."""
+        win = self.preview()
+        try:
+            win.view.picked.disconnect(self._focus_clicked)
+        except (RuntimeError, TypeError):
+            pass
+        win.view.set_pick_mode(on)
+        if on:
+            win.view.picked.connect(self._focus_clicked)
+            win.show()
+            win.raise_()
+            self._set_status("Click the preview where it should be sharp.")
+
+    def _focus_clicked(self, fx: float, fy: float) -> None:
+        win = self.preview()
+        if win.mode == "final":                         # the final picture has its own Focus (its Distance card)
+            return
+        d = win.view.navigator.focus_at(fx, fy) if win.view.navigator is not None else None
+        if d is None or d <= 0.0:
+            self._set_status("There is no model there: click on something of the model.")
+            return                                      # (stays on: try again)
+        self.focus_pick.setChecked(False)
+        widgets.set_value(self.sliders["focus"], round(float(d), 1))
+        if widgets.value(self.sliders["dof"]) <= 0.0:   # a focal point does nothing without depth of field
+            widgets.set_value(self.sliders["dof"], 0.4)
+        self._set_status(tr("Focused at {d:.1f} m.", d=float(d)))
 
     def _follow_match_photo(self) -> None:
         """Coming to a Camera from Photo scene puts its photo as the Fixed picture (once per arrival: what the person
