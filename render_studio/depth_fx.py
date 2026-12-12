@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Retouches that need to know how far each pixel is (the render's depth, in metres), applied to a
+finished picture without rendering again: fog, depth of field and a new sky.
+
+Pure NumPy, like :mod:`render_studio.post`. ``rgb`` is H×W×3 uint8 or float in 0..1; ``depth`` is
+H×W float metres along the view axis, with a huge value (≥ :data:`SKY`) where nothing was hit.
+PROTOTYPE: not wired to the preview window yet.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+#: Blender writes ~1e10 where the ray hit nothing (the sky).
+SKY = 1.0e8
+
+
+def _float(rgb):
+    return rgb.astype(np.float32) / 255.0 if rgb.dtype == np.uint8 else rgb.astype(np.float32)
+
+
+def _back(x, like):
+    x = np.clip(x, 0.0, 1.0)
+    return (x * 255.0 + 0.5).astype(np.uint8) if like.dtype == np.uint8 else x
+
+
+def sky_mask(depth, alpha=None, soften=1):
+    """1 where the picture shows the sky, 0 elsewhere; the edge is softened by ``soften`` pixels."""
+    m = (depth >= SKY).astype(np.float32)
+    if alpha is not None:
+        m = np.maximum(m, 1.0 - alpha.astype(np.float32))
+    return _box(m, soften) if soften else m
+
+
+def _box(a, r):
+    """Box blur of radius ``r`` (2-D or H×W×C) by running sums: cost independent of ``r``."""
+    r = int(r)
+    if r <= 0:
+        return a
+    for axis in (0, 1):
+        n = a.shape[axis]
+        pad = [(0, 0)] * a.ndim
+        pad[axis] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+        hi = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+        lo = np.take(c, np.arange(0, n), axis=axis)
+        a = ((hi - lo) / (2 * r + 1)).astype(np.float32)
+    return a
+
+
+def glass_mask(depth, solid, tol=0.02):
+    """True where something see-through (glass, water) is in front of what ``depth`` measures.
+    ``depth`` is the render's own depth, which looks through glass; ``solid`` is the depth of a quick
+    second render with every see-through material made opaque, so it stops at the glass."""
+    if solid is None:
+        return np.zeros(depth.shape, bool)
+    seen = np.minimum(depth, 1e6)
+    return solid < seen * (1.0 - tol) - 1e-3
+
+
+def fog(rgb, depth, color=(0.80, 0.85, 0.92), start=20.0, thickness=150.0, amount=0.6, sky_fogged=False, solid=None):
+    """Veil what is far with ``color``: nothing before ``start`` metres, ``amount`` of the fog from
+    ``start + thickness`` on (smoothstep between). The sky stays as it is unless ``sky_fogged``.
+    With ``solid`` (see :func:`glass_mask`) a pane of glass is fogged by its own distance."""
+    x = _float(rgb)
+    g = glass_mask(depth, solid)
+    depth = np.where(g, solid, depth) if g.any() else depth
+    t = np.clip((np.minimum(depth, 1e6) - start) / max(thickness, 1e-3), 0.0, 1.0)
+    t = t * t * (3 - 2 * t) * float(amount)
+    if not sky_fogged:
+        t = np.where(depth >= SKY, 0.0, t)
+    c = np.asarray(color, np.float32)
+    return _back(x * (1 - t[..., None]) + c * t[..., None], rgb)
+
+
+def coc_px(depth, focus, strength, width):
+    """Circle-of-confusion radius in pixels: grows with the distance in front of or behind ``focus``
+    (as a share of it), up to ``strength`` × 2 % of the picture's width. Sky counts as very far."""
+    d = np.minimum(depth, focus * 50.0)
+    k = np.abs(d - focus) / max(focus, 1e-3)
+    return np.clip(k, 0.0, 1.0) * float(strength) * 0.02 * width
+
+
+def depth_of_field(rgb, depth, focus, strength=1.0, levels=6, solid=None, glass_opacity=0.3):
+    """Blur by distance from the in-focus plane ``focus`` (metres). ``strength`` 0..2. Each pixel takes
+    the blur of its own circle of confusion, from ``levels`` precomputed ones (blended between the two
+    nearest), so what is in focus stays sharp and the foreground never smears onto its own edge.
+    Through a pane of glass (``solid``, see :func:`glass_mask`) the blur is that of the pane for its
+    share ``glass_opacity`` of what is seen and that of what is behind it for the rest."""
+    x = _float(rgb)
+    r = coc_px(depth, focus, strength, x.shape[1])
+    g = glass_mask(depth, solid)
+    if g.any():
+        a = float(glass_opacity)
+        r = np.where(g, a * coc_px(solid, focus, strength, x.shape[1]) + (1.0 - a) * r, r)
+    top = float(r.max())
+    if top < 0.5:
+        return rgb
+    radii = np.linspace(0.0, top, levels)
+    pos = np.clip(r / top * (levels - 1), 0, levels - 1)
+    out = np.zeros_like(x)
+    for i in range(levels):                               # one blurred level at a time: memory stays small
+        w = np.clip(1.0 - np.abs(pos - i), 0.0, 1.0)
+        if not w.any():
+            continue
+        q = int(round(radii[i] / 2))
+        lvl = x if q < 1 else _box(_box(x, q), q)
+        out += lvl * w[..., None]
+    return _back(out, rgb)
+
+
+def _row_sky(x, sky, known):
+    """The colour the old sky had on each row, from the sky pixels that have no glass in front
+    (rows with none take it from the nearest ones)."""
+    h = x.shape[0]
+    n = known.sum(1)
+    rows = np.where(n > 0)[0]
+    if rows.size == 0:
+        return None
+    mean = (x * known[..., None]).sum(1)[rows] / n[rows, None]
+    return np.stack([np.interp(np.arange(h), rows, mean[:, c]) for c in range(3)], 1).astype(np.float32)
+
+
+def new_sky(rgb, depth, sky_rgb, alpha=None, keep_light=0.0, solid=None):
+    """Put ``sky_rgb`` (a picture of the same size) where the sky is. The scene keeps the light it was
+    rendered with: a very different sky will look pasted on, a similar one will not.
+    Glass in front of the sky (``solid``, see :func:`glass_mask`) is not wiped out: its pixels keep
+    their tint and take the new sky's light, in proportion to how the sky changed on that row."""
+    x, s = _float(rgb), _float(sky_rgb)
+    g = glass_mask(depth, solid) & (depth >= SKY)
+    m = sky_mask(depth, alpha)
+    out = x * (1 - m[..., None]) + s * m[..., None]
+    if g.any():
+        old = _row_sky(x, depth, ((depth >= SKY) & ~g).astype(np.float32))
+        new = _row_sky(s, depth, ((depth >= SKY) & ~g).astype(np.float32))
+        ratio = (np.clip(new / np.maximum(old, 1e-3), 0.0, 4.0)[:, None, :]
+                 if old is not None and new is not None else 1.0)
+        out = np.where(g[..., None], x * ratio, out)
+    return _back(out, rgb)
+
+
+def pick(depth, x, y):
+    """The distance (metres) at pixel ``(x, y)``, the median of its neighbourhood; the focus when the
+    user clicks the picture. ``None`` on the sky."""
+    h, w = depth.shape
+    x, y = int(min(max(x, 0), w - 1)), int(min(max(y, 0), h - 1))
+    v = float(np.median(depth[max(0, y - 2):y + 3, max(0, x - 2):x + 3]))
+    return None if v >= SKY else v
+
+
+def shrink(rgb, depth, max_width=1200):
+    """A smaller copy of the picture and its depth for the live sliders: whole-number steps, the
+    picture averaged and the depth taken as it is (an average of two distances is a distance
+    nobody sees). Returns ``(rgb, depth, factor)``; the settings are shares of the width, so what
+    the sliders show here is what the full size gets."""
+    k = max(1, int(np.ceil(rgb.shape[1] / float(max_width))))
+    if k == 1:
+        return rgb, depth, 1
+    h, w = (rgb.shape[0] // k) * k, (rgb.shape[1] // k) * k
+    x = _float(rgb)[:h, :w].reshape(h // k, k, w // k, k, -1).mean((1, 3))
+    return _back(x, rgb), depth[:h:k, :w:k], k
