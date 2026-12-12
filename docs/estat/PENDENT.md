@@ -20,7 +20,7 @@ Als dos repositoris, `main` és la branca bona.
 - `layouts.BASIC` ha passat a 3: qui tingués una vista simple desada torna a la nova per defecte.
 - Pendent a l'issue #9: respondre si la Render Studio Library entra en els plans d'integració.
 - Tancats: #8 (Match Photo, arreglat a la 0.30.1) i #11 (panell construït quan cal, a la 0.30.5).
-- Branques ja fusionades a `main` i encara per esborrar a GitHub: `claude/jolly-goldberg-ndgp00`, `feat/param-registry`.
+- Branques per esborrar a GitHub (el servidor no ho deixa fer des de la sessió): `claude/jolly-goldberg-ndgp00`, `feat/param-registry` (fusionades); `wip/bento-panel-2026-11-25` (descartada); `wip/stash-grass-igmat-2026-11-25` i `wip/local-main-uncommitted-2026-11-25` (superades per `main`); `preview-improvement-plan` (pla copiat a `docs/`); i les d'abans de la 0.26 ja contingudes en una etiqueta: `claude/beautiful-hopper-3z4owq`, `pbr-texture-sets`, `render-studio-0.11`, `claude/festive-euler-osjteh`, `render-studio-0.13-proxies`, `fast-document-hooks-0.14`, `ccr-a1106d3c-sy1cyg`, `expert-blender`.
 
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
@@ -37,8 +37,7 @@ Són còpies de feina de l'ordinador local, **sense revisar ni provar**. No les 
 |---|---|---|
 | ingetrazo-render-studio | `wip/local-main-uncommitted-2026-11-25` | canvis vells sense commit sobre el `main` antic (0.28) |
 | ingetrazo-render-studio | `wip/stash-grass-igmat-2026-11-25` | «igmat + densitat d'herba + readme», apartat amb `git stash` |
-| ingetrazo-render-studio | `wip/bento-panel-2026-11-25` | experiment de tauler d'estil «bento» (sobre 0.26) |
-| ingetrazo-render-studio | `preview-improvement-plan` | pla de millora de la vista prèvia (`docs/preview-plan.md`) |
+| ingetrazo-render-studio | `preview-improvement-plan` | el pla és ara a [../preview-plan.md](../preview-plan.md) (P9 fet, la resta pendent de decidir); la branca ja no cal |
 | ingetrazo-skp-dc-import | `wip/local-dc-tools-0.3.6-uncommitted-2026-11-25` | **revisada: no hi queda res a recuperar** (el codi ja és a `main`; les proves que hi faltaven hi van entrar amb el PR #20) |
 | ingetrazo-skp-dc-import | `wip/library-redesign-folder-2026-11-25` | **revisada: no hi queda res a recuperar** (esborrany anterior a la 0.8.0) |
 | moominot/ingetrazo (*fork*) | `wip/wheel-guard-2026-11-25` | correcció del nucli perquè la roda no canviï valors (incidència #1483). Abans d'obrir cap PR, cal el vistiplau de l'usuari. Proves a mitges: les específiques passaven; no consta el resultat de la bateria sencera |
