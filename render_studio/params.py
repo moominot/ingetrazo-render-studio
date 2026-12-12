@@ -88,6 +88,7 @@ class Param:
     step: float = 0.0             # keeps it in "fine", only when it is not at its default. Of its slider: the step,
     fmt: str = ""                 # how the value is written
     special: str = ""             # and the word its lowest position says
+    auto_show: bool = False       # out of the simple view unless its eye is on, but it appears by itself while it applies
 
 
 def _slider(name, tab, group, key, simple=False, when=()):
@@ -224,8 +225,8 @@ def _build() -> tuple:
         Param("ground.offset", "environment", "ground", "Height", "number", gr["offset"], -10.0, 10.0, when=ground),
         Param("ground.radius", "environment", "ground", "Size", "number", gr["ground_radius"], 0.0, 5000.0, when=ground),
         Param("ground.grass_radius", "environment", "ground", "Grass radius", "number", gr["grass_radius"], 0.0, 500.0, when=ground),
-        Param("ground.material", "environment", "ground", "Material", "text", None, when=custom_ground, optional=True, simple=True),
-        Param("ground.material_tile", "environment", "ground", "Material size", "number", 0.0, 0.0, 100.0, when=custom_ground, simple=True),
+        Param("ground.material", "environment", "ground", "Material", "text", None, when=custom_ground, optional=True, auto_show=True),
+        Param("ground.material_tile", "environment", "ground", "Material size", "number", 0.0, 0.0, 100.0, when=custom_ground, auto_show=True),
         # -- Environment: the far skyline
         Param("skyline.type", "environment", "horizon", "Skyline", "choice", sk["type"], choices=("",) + tuple(presets.SKYLINE_TYPES), simple=True),
         Param("skyline.height", "environment", "horizon", "Peak height", "number", sk["height"], 0.5, 20.0, when=skyline, simple=True),

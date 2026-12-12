@@ -133,12 +133,28 @@ class LayoutFilter:
             self._busy = False
         self.apply()
 
+    def _applies(self, param) -> bool:
+        """Whether ``param``'s condition holds now, read from the controls it names."""
+        values = {}
+        node = param
+        while node.when:
+            other = node.when[0]
+            control = self.controls.get(other)
+            if control is None:
+                return False
+            values[other] = control.isChecked() if hasattr(control, "isChecked") else control.currentData()
+            node = params.BY_KEY[other]
+        return params.applies(param, values)
+
     def apply(self, *_a) -> None:
         if self._busy:
             return
         boxes: dict = {}
         for key, (form, row) in self.rows.items():
-            if key not in self.shown:
+            param = params.BY_KEY.get(key)
+            if param is not None and param.auto_show:       # in view when its eye is on, or while its condition holds
+                form.setRowVisible(row, key in self.shown or self._applies(param))
+            elif key not in self.shown:
                 form.setRowVisible(row, False)
             box = _box_of(self.controls[key])
             if box is not None:

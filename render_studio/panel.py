@@ -1980,6 +1980,7 @@ class StudioPanel(QWidget):
         self.ground.toggled.connect(self._schedule_save)
         self.flat_colour.changed.connect(self._schedule_save)
         self.ground_shadow.toggled.connect(self._schedule_save)
+        self.ground_material.currentIndexChanged.connect(self._ground_material_chosen)
         self.ground_material.currentIndexChanged.connect(self._schedule_save)
         self.ground_material.currentIndexChanged.connect(lambda _i: self._ground_grass_hint())
         self._ground_grass_hint()
@@ -2154,7 +2155,8 @@ class StudioPanel(QWidget):
             self.ground_shadow.setChecked(bool(data.get("ground_shadow", True)))
             self.ground_more.setEnabled(self.ground.isChecked())
             gl = data["ground_look"]
-            self.ground_type.setCurrentIndex(max(0, self.ground_type.findData(gl["type"])))
+            self.ground_type.setCurrentIndex(max(0, self.ground_type.findData(
+                "custom" if data.get("ground_material") else gl["type"])))      # (a material on it: it is Custom)
             self._ground_color = gl["color"]
             self.ground_colour.set_rgb(gl["color"] or self._ground_default_colour())
             self.ground_rough.setValue(int(round(gl["roughness"] * self.ground_rough.maximum())))
@@ -2678,8 +2680,17 @@ class StudioPanel(QWidget):
             self._ground_color = None
             self.ground_colour.set_rgb(self._ground_default_colour())
             self.ground_rough.setValue(int(round(0.9 * self.ground_rough.maximum())))
+        if key != "custom":                        # a material of the model goes over the look's ground: only a Custom one has it
+            self.ground_material.setCurrentIndex(0)
         self.ground_type.setCurrentIndex(self.ground_type.findData(key))
         self._schedule_save()
+
+    def _ground_material_chosen(self, _i):
+        """A material chosen by hand makes the ground Custom (it is not the look's any more)."""
+        if getattr(self, "_applying", False):
+            return
+        if self.ground_material.currentData() and self.ground_type.currentData() != "custom":
+            self.ground_type.setCurrentIndex(self.ground_type.findData("custom"))
 
     def _ground_custom(self):
         """A colour or a roughness changed by hand: the type is now Custom."""
