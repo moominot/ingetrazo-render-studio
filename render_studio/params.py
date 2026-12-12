@@ -108,6 +108,7 @@ def _build() -> tuple:
     picture = ("background.kind", ("picture",))
     flat = ("background.kind", ("flat",))
     ground = ("ground.on", (True,))
+    custom_ground = ("ground.type", ("custom",))       # (and the ground on: ``applies`` follows the chain)
     textured = ("finish.texture", ("paper", "rough", "canvas", "image"))
     skyline = ("skyline.type", ("mountains", "hills", "forest", "city"))
     return (
@@ -223,8 +224,8 @@ def _build() -> tuple:
         Param("ground.offset", "environment", "ground", "Height", "number", gr["offset"], -10.0, 10.0, when=ground),
         Param("ground.radius", "environment", "ground", "Size", "number", gr["ground_radius"], 0.0, 5000.0, when=ground),
         Param("ground.grass_radius", "environment", "ground", "Grass radius", "number", gr["grass_radius"], 0.0, 500.0, when=ground),
-        Param("ground.material", "environment", "ground", "Material", "text", None, when=ground, optional=True),
-        Param("ground.material_tile", "environment", "ground", "Material size", "number", 0.0, 0.0, 100.0, when=ground),
+        Param("ground.material", "environment", "ground", "Material", "text", None, when=custom_ground, optional=True, simple=True),
+        Param("ground.material_tile", "environment", "ground", "Material size", "number", 0.0, 0.0, 100.0, when=custom_ground, simple=True),
         # -- Environment: the far skyline
         Param("skyline.type", "environment", "horizon", "Skyline", "choice", sk["type"], choices=("",) + tuple(presets.SKYLINE_TYPES), simple=True),
         Param("skyline.height", "environment", "horizon", "Peak height", "number", sk["height"], 0.5, 20.0, when=skyline, simple=True),
