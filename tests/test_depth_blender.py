@@ -1,0 +1,65 @@
+"""The picture's depth, with a real Blender: metres along the view axis, 1e10 on the sky, and a second depth that stops at a pane of
+glass where the first looks through it. The scene is left as it was found.
+argv (after --): <render-studio repo> <IngeTrazo render_scene.py> <out dir>"""
+import math, os, shutil, sys
+import bpy
+import numpy as np
+argv = sys.argv[sys.argv.index("--") + 1:]
+REPO, RS, OUT = (os.path.abspath(a) for a in argv[:3])
+os.makedirs(OUT, exist_ok=True)
+shutil.copyfile(RS, os.path.join(OUT, "render_scene.py"))
+src = open(os.path.join(REPO, "render_studio", "blender", "studio_scene.py"), encoding="utf-8").read().rstrip().rsplit("\nmain()", 1)[0]
+studio = {"__name__": "studio_scene", "__file__": os.path.join(OUT, "studio_scene.py")}
+exec(compile(src, "studio_scene.py", "exec"), studio)
+fails = []
+def ok(c, w):
+    print(("PASS " if c else "FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+
+def build(glass):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_EEVEE"
+    sc.render.resolution_x, sc.render.resolution_y = 160, 90
+    w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
+    def mat(c, alpha=1.0):
+        m = bpy.data.materials.new("m"); m.use_nodes = True
+        b = m.node_tree.nodes["Principled BSDF"]; b.inputs[0].default_value = c; b.inputs["Alpha"].default_value = alpha
+        return m
+    def box(loc, size, m):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=loc); o = bpy.context.object; o.scale = size; o.data.materials.append(m)
+    bpy.ops.mesh.primitive_plane_add(size=400); bpy.context.object.data.materials.append(mat((0.4, 0.5, 0.4, 1)))
+    box((0, 20, 2), (6, 2, 4), mat((0.8, 0.2, 0.2, 1)))                       # a wall 20 m ahead
+    if glass:
+        box((0, 8, 2), (6, 0.1, 4), mat((0.8, 0.9, 1, 1), 0.25))                # a pane 8 m ahead, in front of it
+    bpy.ops.object.camera_add(location=(0, 0, 2), rotation=(math.radians(90), 0, 0)); sc.camera = bpy.context.object
+    sc.render.filepath = os.path.join(OUT, "pic.png")
+    return sc
+
+sc = build(glass=False)
+before = (sc.render.filepath, sc.render.image_settings.file_format, getattr(sc.render, "use_compositing", None), sc.eevee.taa_render_samples)
+png = sc.render.filepath
+studio["save_depth"](sc, png)
+f = studio["depth_file"](png)
+ok(os.path.isfile(f), "the depth is kept beside the picture")
+d = np.load(f)
+depth = d["depth"]
+ok(depth.shape == (90, 160), f"the size of the picture ({depth.shape})")
+ok(abs(float(depth[45, 80]) - 19.0) < 0.2, f"the wall in the middle is 19 m (the wall's face, {float(depth[45, 80]):.2f})")
+ok(float(depth[0, 0]) > 1e8, "the sky has no distance")
+ok(float(depth[85, 80]) < 15.0, f"the ground at the foot of the picture is nearer than the wall ({float(depth[85, 80]):.1f} m)")
+ok(d.files == ["depth"], "no glass: no second depth")
+ok(before == (sc.render.filepath, sc.render.image_settings.file_format, getattr(sc.render, "use_compositing", None), sc.eevee.taa_render_samples), "the scene is as it was")
+ok(not [n for n in bpy.data.node_groups if "depth" in n.name], "no node group left behind")
+ok(not os.path.exists(os.path.join(OUT, "_depth.exr")), "no temporary file left")
+
+sc = build(glass=True)
+png = sc.render.filepath
+studio["save_depth"](sc, png)
+d = np.load(studio["depth_file"](png))
+ok("solid" in d.files, "glass: a second depth is kept")
+ok(abs(float(d["depth"][45, 80]) - 19.0) < 0.2, "the first depth looks through the glass to the wall")
+ok(abs(float(d["solid"][45, 80]) - 7.95) < 0.2, f"the second stops at the glass ({float(d['solid'][45, 80]):.2f} m)")
+pane = [m for m in bpy.data.materials if m.use_nodes and m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value < 0.5 or abs(m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value - 0.25) < 1e-6]
+ok(len(pane) == 1, "the glass is as clear as it was after the second depth")
+sys.exit(1 if fails else 0)

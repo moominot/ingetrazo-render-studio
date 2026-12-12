@@ -4289,6 +4289,8 @@ def serve(scene, figures):
         r.filepath = req["output"]
         say("rendering", w, "x", h)
         render_styled(scene, _STATE.get("style"), req["output"], req.get("lines"))
+        if req.get("final") and req.get("depth"):
+            save_depth(scene, req["output"])
         if req.get("final"):
             as_draft(scene)
         say("done", req["output"])
@@ -5304,6 +5306,108 @@ def expert_open(scene, job):
     say("expert", "ready")
 
 
+# ---- the render's depth, for the retouches that need to know how far things are -----------------------------------------------
+
+def depth_file(png):
+    """Where the depth of the picture ``png`` is kept: beside it, ``<name>.depth.npz`` (``depth`` and, with glass in the
+    picture, ``solid``: metres along the view axis, 1e10 where nothing is seen)."""
+    return os.path.splitext(png)[0] + ".depth.npz"
+
+
+def _see_through_materials():
+    """``[(socket, value)]`` to put back: the materials that let light through (glass, water: alpha under 1 or transmission)."""
+    found = []
+    for mat in bpy.data.materials:
+        tree = mat.node_tree if mat.use_nodes else None
+        bsdf = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if tree else None
+        if bsdf is None:
+            continue
+        alpha, trans = bsdf.inputs.get("Alpha"), bsdf.inputs.get("Transmission Weight")
+        clear = (alpha is not None and not alpha.is_linked and alpha.default_value < 0.99) \
+            or (trans is not None and not trans.is_linked and trans.default_value > 0.01) \
+            or mat.get("ingetrazo_finish") == "glass"
+        if clear:
+            found.append((alpha, trans))
+    return found
+
+
+def _render_depth(scene):
+    """One quick render of the scene's depth (the Z pass, metres) as an H×W array, rows from the top. The compositor of the picture is
+    put aside and a plain one used: depth in, depth out."""
+    import numpy as np
+    r = scene.render
+    vl = bpy.context.view_layer
+    keep = (r.filepath, r.image_settings.file_format, r.image_settings.color_depth, r.image_settings.color_mode,
+            getattr(r, "use_compositing", None), getattr(scene, "compositing_node_group", None), vl.use_pass_z,
+            scene.view_settings.view_transform)
+    tmp = os.path.join(os.path.dirname(r.filepath) or HERE, "_depth.exr")
+    samples = (getattr(scene.eevee, "taa_render_samples", None), getattr(getattr(scene, "cycles", None), "samples", None))
+    ng = bpy.data.node_groups.new("IngeTrazo depth", "CompositorNodeTree")
+    try:
+        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        rl, out = ng.nodes.new("CompositorNodeRLayers"), ng.nodes.new("NodeGroupOutput")
+        vl.use_pass_z = True
+        ng.links.new(rl.outputs["Depth"], out.inputs[0])
+        scene.compositing_node_group = ng
+        r.use_compositing = True
+        r.image_settings.file_format = "OPEN_EXR"
+        r.image_settings.color_depth = "32"
+        r.image_settings.color_mode = "RGBA"
+        r.filepath = tmp
+        core["set_samples"](scene, 1)
+        bpy.ops.render.render(write_still=True)
+        arr = _read_pixels(tmp)[..., 0].copy()
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return arr
+    finally:
+        (r.filepath, r.image_settings.file_format, r.image_settings.color_depth, r.image_settings.color_mode, r.use_compositing,
+         scene.compositing_node_group, vl.use_pass_z, scene.view_settings.view_transform) = keep
+        if samples[0] is not None:
+            scene.eevee.taa_render_samples = samples[0]
+        if samples[1] is not None:
+            scene.cycles.samples = samples[1]
+        bpy.data.node_groups.remove(ng)
+
+
+def save_depth(scene, png):
+    """After the final picture: its depth, and the depth with every see-through material made opaque (which stops at a pane of glass
+    where the render's own looks through it), in :func:`depth_file`. Never stops a render: without it the picture has no distance
+    retouches. The scene is left as it was found."""
+    import numpy as np
+    r = scene.render
+    keep = r.resolution_percentage
+    try:
+        r.resolution_percentage = 100
+        depth = _render_depth(scene)
+        arrays = {"depth": depth.astype(np.float32)}
+        clear = _see_through_materials()
+        if clear:
+            held = [(a, a.default_value) for a, _t in clear if a is not None] + \
+                   [(t, t.default_value) for _a, t in clear if t is not None]
+            try:
+                for a, _t in clear:
+                    if a is not None:
+                        a.default_value = 1.0
+                for _a, t in clear:
+                    if t is not None:
+                        t.default_value = 0.0
+                solid = _render_depth(scene)
+            finally:
+                for sock, value in held:
+                    sock.default_value = value
+            if np.any(solid < depth * 0.98 - 1e-3):
+                arrays["solid"] = solid.astype(np.float32)
+        np.savez_compressed(depth_file(png), **arrays)
+        say("depth", depth_file(png), "with glass" if "solid" in arrays else "")
+    except Exception as exc:  # noqa: BLE001 - the picture is done; only its distance retouches are lost
+        say("depth failed", exc)
+    finally:
+        r.resolution_percentage = keep
+
+
 def main():
     job = core["load_job"]()
     if job.get("expert") and not bpy.app.background:
@@ -5351,6 +5455,8 @@ def main():
               or bool(flat_of(scene)) or bool(shadows_of(scene))
               or (made["surface"] != "lux" and (textured(fine_of(scene)) or outline_of(scene) is not None)))
     render_styled(scene, st_main.get("style"), job["output"], lines)
+    if st_main.get("depth"):
+        save_depth(scene, job["output"])
     if out.get("path") and (flat_of(scene) or {}).get("transparent") and \
             (out.get("image_settings") or {}).get("file_format") != "JPEG":
         out = dict(out, image_settings=dict(out.get("image_settings") or {}, color_mode="RGBA"))
