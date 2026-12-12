@@ -141,6 +141,27 @@ class ExpertTab(QWidget):
         self.accordion.toggled.connect(lambda on: QSettings().setValue(_SETTINGS + "accordion", "true" if on else "false"))
         self.config.body_layout.addWidget(self.accordion)
         v.addWidget(self.config)
+        # the Blender that makes the images: where it is, and a way to change it (the same one as the «needs Blender» box)
+        self.blender_card = widgets.Card("Blender", "expert_blender", icon="blender", kind="column")
+        brow = QHBoxLayout()
+        self.blender_path = QLineEdit()
+        self.blender_path.setToolTip("The Blender program that makes the images. IngeTrazo's Render tab uses the same one. "
+                                     "Type a path and press Enter, or use the folder button.")
+        self.blender_path.returnPressed.connect(lambda: panel.set_blender_path(self.blender_path.text()))
+        self.blender_browse = QToolButton()
+        self.blender_browse.setIcon(icons.icon("folder"))
+        self.blender_browse.setFixedWidth(30)
+        self.blender_browse.setToolTip("Choose another Blender…")
+        self.blender_browse.clicked.connect(lambda: panel._browse_blender(self.blender_path.text()))
+        brow.addWidget(self.blender_path, 1)
+        brow.addWidget(self.blender_browse)
+        self.blender_card.body_layout.addLayout(brow)
+        self.blender_msg = QLabel("")
+        self.blender_msg.setWordWrap(True)
+        self.blender_msg.setStyleSheet("color: #b04020")
+        self.blender_msg.setVisible(False)
+        self.blender_card.body_layout.addWidget(self.blender_msg)
+        v.addWidget(self.blender_card)
         self.layout_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.layout_box.setMinimumContentsLength(8)
 
@@ -155,6 +176,15 @@ class ExpertTab(QWidget):
                 signal.connect(self._changed)
         self._fill_layouts()
         self.refresh()
+
+    def show_blender(self, found, why: str = "") -> None:
+        """The Blender in use (``found`` as ``find_blender`` gives it, or None) and what went wrong choosing one."""
+        if not self.blender_path.hasFocus():
+            self.blender_path.setText(str(getattr(found, "where", "")) if found is not None else "")
+            self.blender_path.setCursorPosition(0)
+        self.blender_path.setPlaceholderText("No Blender found" if found is None else "")
+        self.blender_msg.setText(why)
+        self.blender_msg.setVisible(bool(why))
 
     # -- the groups and rows, made when first needed -----------------------------------------
     @property
@@ -346,5 +376,6 @@ class ExpertTab(QWidget):
 
     def showEvent(self, ev):  # noqa: N802 (Qt)
         super().showEvent(ev)
+        self.show_blender(self.panel.blender_or_none())       # (it may have been set meanwhile, e.g. in the Render tab)
         self.ensure_rows()
         self.refresh()

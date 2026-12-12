@@ -36,6 +36,8 @@ from . import preset_files
 from .ambient import AmbientBox
 from .preset_gallery import PresetGallery, presets_folder
 from . import bindings, engine_probe, icons, layouts
+from . import blender_download
+from .blender_download_box import BlenderDownloadBox
 from .expert import ExpertTab
 from .fine_controls import FineControls
 from .header_tools import HeaderTools
@@ -1243,6 +1245,13 @@ class StudioPanel(QWidget):
                       "choose its program; if not, download it, install it and choose it here.")
         text.setWordWrap(True)
         lay.addWidget(text)
+        # One click: IngeTrazo gets the official portable Blender (the Render tab's way is the Browse… and the link below).
+        self.blender_download = BlenderDownloadBox()
+        self.blender_download.installed.connect(self._blender_downloaded)
+        lay.addWidget(self.blender_download)
+        if not self.blender_download.isHidden():         # not on Snap or Flatpak: there is no button
+            text.setText("Blender (free) makes the images. Press Download and IngeTrazo gets it for you, "
+                         "or, if you already have Blender 4.2 or newer, choose its program.")
         row = QHBoxLayout()
         self.blender_path = QLineEdit()
         self.blender_path.setPlaceholderText({"windows": "C:\\Program Files\\Blender Foundation\\…\\blender.exe",
@@ -1280,7 +1289,17 @@ class StudioPanel(QWidget):
 
     def blender(self):
         from core import render_blender as rb
-        return rb.find_blender(str(QSettings().value(rb.SETTINGS_KEY, "") or "") or None)
+        found = rb.find_blender(str(QSettings().value(rb.SETTINGS_KEY, "") or "") or None)
+        if found is None:                                # the one this extension downloaded, if any
+            own = blender_download.installed_executable()
+            if own:
+                found = rb.BlenderFound([own], own)
+        return found
+
+    def _blender_downloaded(self, path: str) -> None:
+        """Blender has been downloaded: use it, and keep it where IngeTrazo's Render tab looks too."""
+        if not self.set_blender_path(path):
+            self.status.setText(tr("Blender was downloaded but could not be started."))
 
     def _command_button(self, action) -> QToolButton:
         """A button of the panel for one of the toolbar's commands: its icon before its name, greyed when the command is."""
@@ -1307,16 +1326,22 @@ class StudioPanel(QWidget):
         except Exception:  # noqa: BLE001 - never breaks the panel
             found = None
         self.need_box.setVisible(found is None)
+        self._show_blender_in_expert(found)
         self.commands.need_blender(found is not None)
         self.render_btn.setEnabled(found is not None)
         self.render_save_btn.setEnabled(found is not None)
         self.expert_btn.setEnabled(found is not None)
         return found
 
-    def _browse_blender(self):
+    def _show_blender_in_expert(self, found, why: str = "") -> None:
+        expert = getattr(self, "expert", None)           # (not there yet while the panel is being built)
+        if expert is not None:
+            expert.show_blender(found, why)
+
+    def _browse_blender(self, current: str = ""):
         from core import render_blender as rb
         kind = rb.package_kind()
-        start = self.blender_path.text() or {"windows": "C:/Program Files/Blender Foundation",
+        start = current or self.blender_path.text() or {"windows": "C:/Program Files/Blender Foundation",
                                              "macos": "/Applications"}.get(kind, "/usr/bin")
         filt = {"windows": "Blender (blender.exe);;Programs (*.exe)",
                 "macos": "Blender (*.app);;All files (*)"}.get(kind, "All files (*)")
@@ -1335,6 +1360,7 @@ class StudioPanel(QWidget):
         self.blender_msg.setText(why)
         self.blender_msg.setVisible(bool(why))
         if not ok:
+            self._show_blender_in_expert(self.blender_or_none(), why)
             return False
         QSettings().setValue(rb.SETTINGS_KEY, path)
         self._add_bundled_hdris()

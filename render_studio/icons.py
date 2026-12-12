@@ -994,6 +994,46 @@ def _mat_unlock(p, ink):
     p.drawLine(QPointF(22, 29), QPointF(22, 35))
 
 
+def _blender(p, ink):
+    # Blender's logo, traced from the official one (960 × 790 there, scaled into the box of 48): an orange body with its two
+    # bars, the white ring open to the page, and the blue lens. The colours are the logo's own, not the theme's.
+    from PySide6.QtGui import QColor
+    p.save()
+    p.translate(0, 4.3)
+    p.scale(0.05, 0.05)
+    p.setPen(Qt.NoPen)
+    body = QPainterPath()
+    body.addEllipse(QRectF(298, 172, 650, 596))
+    upper = QPainterPath()
+    upper.moveTo(383, 266)
+    upper.lineTo(190, 266)
+    upper.cubicTo(160, 266, 145, 245, 147, 220)
+    upper.cubicTo(150, 190, 180, 173, 210, 172)
+    upper.lineTo(585, 172)
+    upper.lineTo(465, 72)
+    upper.cubicTo(445, 55, 445, 30, 475, 12)
+    upper.cubicTo(500, 2, 525, 5, 545, 20)
+    upper.lineTo(830, 243)
+    upper.lineTo(640, 300)
+    upper.closeSubpath()
+    lower = QPainterPath()
+    lower.moveTo(383, 266)
+    lower.lineTo(45, 525)
+    lower.cubicTo(15, 548, 5, 580, 20, 610)
+    lower.cubicTo(40, 635, 85, 640, 118, 615)
+    lower.lineTo(300, 465)
+    lower.lineTo(400, 400)
+    lower.closeSubpath()
+    ring = QPainterPath()
+    ring.addEllipse(QRectF(424, 266, 398, 360))
+    shape = body.united(upper).united(lower).subtracted(ring)
+    p.setBrush(QColor("#EA7600"))
+    p.drawPath(shape)
+    p.setBrush(QColor("#265787"))
+    p.drawEllipse(QRectF(496, 321, 254, 232))
+    p.restore()
+
+
 def _mat_blender(p, ink):
     top = _poly((24, 7), (40, 16), (24, 25), (8, 16))
     _fill(p, top, 130)
@@ -1043,7 +1083,7 @@ _DRAW = {
     "mat_paint": _mat_paint,
     "mat_selection": _mat_selection,
     "mat_duplicate": _mat_duplicate,
-    "mat_blender": _mat_blender,
+    "mat_blender": _mat_blender, "blender": _blender,
     "mat_unlock": _mat_unlock,
     "light_point": _light_point,
     "light_spot": _light_spot,
