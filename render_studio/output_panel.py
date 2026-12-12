@@ -159,6 +159,11 @@ class OutputTab(QWidget):
                                     "sky behind it. The exposure is measured with the sky, as usual.")
         self.transparent.toggled.connect(self._emit)
         form2.addRow("", self.transparent)
+        self.distances = QCheckBox("Keep distances")
+        self.distances.setToolTip("Keeps how far each part of the picture is, to retouch it afterwards without rendering again: "
+                                  "fog, depth of field and a new sky. It adds a quick extra render.")
+        self.distances.toggled.connect(self._emit)
+        form2.addRow("", self.distances)
         self.file_note = QLabel("")
         self.file_note.setWordWrap(True)
         self.file_note.setStyleSheet("color: gray; font-size: 11px")
@@ -245,7 +250,7 @@ class OutputTab(QWidget):
         h = self._kept_height if self.size.currentData() == "view" else self.height.value()
         return O.clean({"size": self.size.currentData(), "height": h, "dpi": self.dpi.value(),
                         "format": self.format.currentData(), "jpeg_quality": self.jpeg_quality.value(),
-                        "transparent": self.transparent.isChecked(),
+                        "transparent": self.transparent.isChecked(), "distances": self.distances.isChecked(),
                         "projection": self.projection.currentData(), "angle": self.angle.value()})
 
     def apply(self, out: dict, width: int | None = None) -> None:
@@ -253,7 +258,7 @@ class OutputTab(QWidget):
         out = O.clean(out)
         self._filling = True
         widgets = (self.size, self.width, self.height, self.dpi, self.format, self.jpeg_quality, self.transparent,
-                   self.projection, self.angle)
+                   self.projection, self.angle, self.distances)
         for w in widgets:
             w.blockSignals(True)
         try:
@@ -266,6 +271,7 @@ class OutputTab(QWidget):
             self.format.setCurrentIndex(max(0, self.format.findData(out["format"])))
             self.jpeg_quality.setValue(out["jpeg_quality"])
             self.transparent.setChecked(out["transparent"])
+            self.distances.setChecked(out["distances"])
             self.projection.setCurrentIndex(max(0, self.projection.findData(out["projection"])))
             self.angle.setValue(out["angle"])
             self._fill_preset()
@@ -429,6 +435,7 @@ class OutputTab(QWidget):
             lab.setVisible(fmt == "jpeg")
         alpha = O.FORMATS[fmt][3]
         self.transparent.setEnabled(alpha)
+        self.distances.setEnabled(O.retouchable(fmt) and self.projection.currentData() == "normal")
         if not alpha:
             self.transparent.setChecked(False)
         self.file_note.setText(

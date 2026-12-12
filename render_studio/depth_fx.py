@@ -158,3 +158,78 @@ def shrink(rgb, depth, max_width=1200):
     h, w = (rgb.shape[0] // k) * k, (rgb.shape[1] // k) * k
     x = _float(rgb)[:h, :w].reshape(h // k, k, w // k, k, -1).mean((1, 3))
     return _back(x, rgb), depth[:h:k, :w:k], k
+
+
+# ---- what the final picture's window does with them ------------------------------------------------------------------------
+
+#: The sliders of the window: key, label, minimum, maximum, how the value reads, what it does.
+CONTROLS = (
+    ("fog", "Fog", 0.0, 1.0, "{:.2f}", "Veils what is far with the colour of the sky's light: the farther, the more"),
+    ("dof", "Depth of field", 0.0, 2.0, "{:.2f}", "Blurs what is in front of and behind the distance in focus (click “Focus” "
+                                                   "and then the picture to choose it)"),
+)
+NEUTRAL = {"fog": 0.0, "dof": 0.0}
+
+
+def depth_file(png):
+    """Where the final picture ``png`` has its distances (``studio_scene.depth_file`` writes them)."""
+    import os
+    return os.path.splitext(str(png))[0] + ".depth.npz"
+
+
+def load(png, shape):
+    """``(depth, solid)`` of the picture ``png`` if its file is there and fits ``shape`` (H, W); else ``None``. ``solid`` is ``None``
+    with no glass in the picture."""
+    import os
+    path = depth_file(png)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with np.load(path) as z:
+            depth = z["depth"]
+            solid = z["solid"] if "solid" in z.files else None
+    except (OSError, ValueError, KeyError):
+        return None
+    if depth.shape != tuple(shape[:2]) or (solid is not None and solid.shape != depth.shape):
+        return None
+    return depth, solid
+
+
+def is_neutral(values, sky=None):
+    return sky is None and all(abs(float(values.get(k, v)) - v) < 1e-6 for k, v in NEUTRAL.items())
+
+
+def default_focus(depth):
+    """The distance at the middle of the picture (the median of what is there), or of everything seen when that is sky."""
+    h, w = depth.shape
+    mid = depth[h // 3:2 * h // 3, w // 3:2 * w // 3]
+    near = mid[mid < SKY]
+    if near.size == 0:
+        near = depth[depth < SKY]
+    return float(np.median(near)) if near.size else 10.0
+
+
+def scale_of_fog(depth, solid=None):
+    """Where a scene's fog starts and how thick it is, from the distances it has (so it works for a room and for a landscape):
+    from the fifth of what is seen to its far end."""
+    seen = depth[depth < SKY]
+    if seen.size == 0:
+        return 1.0, 1.0
+    lo, hi = np.percentile(seen[::max(1, seen.size // 100000)], [15, 97])
+    return float(lo), float(max(hi - lo, 0.5))
+
+
+def retouch(rgb, depth, solid, values, focus=None, sky_rgb=None, alpha=None):
+    """The picture with the sky, the fog and the depth of field of ``values`` (``CONTROLS`` keys; ``focus`` in metres, ``sky_rgb`` a
+    picture of the same size). In that order: the sky is the farthest thing, the blur the last."""
+    out = rgb
+    if sky_rgb is not None:
+        out = new_sky(out, depth, sky_rgb, alpha=alpha, solid=solid)
+    fogv = float(values.get("fog", 0.0))
+    if fogv > 0.0:
+        start, thick = scale_of_fog(depth)
+        out = fog(out, depth, start=start, thickness=thick, amount=fogv, solid=solid)
+    dof = float(values.get("dof", 0.0))
+    if dof > 0.0:
+        out = depth_of_field(out, depth, focus if focus else default_focus(depth), dof, solid=solid)
+    return out

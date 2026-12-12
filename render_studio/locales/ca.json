@@ -1184,5 +1184,18 @@
 "Highlights": "Llums altes",
 "Brings back the burnt-out light parts (sky, windows, walls in the sun) without darkening the rest (0 = off)": "Recupera les zones clares cremades (cel, finestres, murs al sol) sense enfosquir la resta (0 = apagat)",
 "Use a photo of mine as the background…": "Fes servir una foto meva com a fons…",
-"Shows a picture of yours flat behind the model, instead of the sky (Background ▸ Show ▸ Fixed picture).": "Mostra una imatge teva plana darrere del model, en lloc del cel (Fons ▸ Mostra ▸ Imatge fixa)."
+"Shows a picture of yours flat behind the model, instead of the sky (Background ▸ Show ▸ Fixed picture).": "Mostra una imatge teva plana darrere del model, en lloc del cel (Fons ▸ Mostra ▸ Imatge fixa).",
+"Keep distances": "Guarda les distàncies",
+"Keeps how far each part of the picture is, to retouch it afterwards without rendering again: fog, depth of field and a new sky. It adds a quick extra render.": "Guarda a quina distància és cada part de la imatge, per retocar-la després sense tornar a renderitzar: boira, profunditat de camp i un cel nou. Afegeix un render addicional ràpid.",
+"Veils what is far with the colour of the sky's light: the farther, the more": "Vela el que és lluny amb el color de la llum del cel: com més lluny, més",
+"Blurs what is in front of and behind the distance in focus (click “Focus” and then the picture to choose it)": "Desenfoca el que és davant i darrere de la distància en focus (prem «Focus» i després la imatge per triar-la)",
+"Focus": "Focus",
+"Then click the picture where it should be sharp (the middle of the picture until then)": "Després clica la imatge on ha de quedar nítid (fins aleshores, el mig de la imatge)",
+"New sky…": "Cel nou…",
+"Original sky": "Cel original",
+"Puts a picture of your own where the sky is. The light of the scene stays the one it was rendered with: a sky much unlike the original looks pasted on": "Posa una imatge teva on hi ha el cel. La llum de l'escena continua sent la del render: un cel molt diferent de l'original sembla enganxat",
+"A picture for the sky": "Una imatge per al cel",
+"Pictures": "Imatges",
+"That file could not be read as a picture.": "Aquest fitxer no s'ha pogut llegir com a imatge.",
+"That is sky: it has no distance. Click on something else.": "Això és cel: no té distància. Clica una altra cosa."
 }

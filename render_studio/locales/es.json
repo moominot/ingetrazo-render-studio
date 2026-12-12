@@ -1184,5 +1184,18 @@
 "Highlights": "Altas luces",
 "Brings back the burnt-out light parts (sky, windows, walls in the sun) without darkening the rest (0 = off)": "Recupera las zonas claras quemadas (cielo, ventanas, muros al sol) sin oscurecer el resto (0 = apagado)",
 "Use a photo of mine as the background…": "Usar una foto mía como fondo…",
-"Shows a picture of yours flat behind the model, instead of the sky (Background ▸ Show ▸ Fixed picture).": "Muestra una imagen tuya plana detrás del modelo, en lugar del cielo (Fondo ▸ Muestra ▸ Imagen fija)."
+"Shows a picture of yours flat behind the model, instead of the sky (Background ▸ Show ▸ Fixed picture).": "Muestra una imagen tuya plana detrás del modelo, en lugar del cielo (Fondo ▸ Muestra ▸ Imagen fija).",
+"Keep distances": "Guardar las distancias",
+"Keeps how far each part of the picture is, to retouch it afterwards without rendering again: fog, depth of field and a new sky. It adds a quick extra render.": "Guarda a qué distancia está cada parte de la imagen, para retocarla después sin volver a renderizar: niebla, profundidad de campo y un cielo nuevo. Añade un render adicional rápido.",
+"Veils what is far with the colour of the sky's light: the farther, the more": "Vela lo que está lejos con el color de la luz del cielo: cuanto más lejos, más",
+"Blurs what is in front of and behind the distance in focus (click “Focus” and then the picture to choose it)": "Desenfoca lo que está delante y detrás de la distancia enfocada (pulsa «Enfocar» y luego la imagen para elegirla)",
+"Focus": "Enfocar",
+"Then click the picture where it should be sharp (the middle of the picture until then)": "Luego haz clic en la imagen donde deba quedar nítido (hasta entonces, el centro de la imagen)",
+"New sky…": "Cielo nuevo…",
+"Original sky": "Cielo original",
+"Puts a picture of your own where the sky is. The light of the scene stays the one it was rendered with: a sky much unlike the original looks pasted on": "Pone una imagen tuya donde está el cielo. La luz de la escena sigue siendo la del render: un cielo muy distinto del original parece pegado",
+"A picture for the sky": "Una imagen para el cielo",
+"Pictures": "Imágenes",
+"That file could not be read as a picture.": "Este archivo no se ha podido leer como imagen.",
+"That is sky: it has no distance. Click on something else.": "Eso es cielo: no tiene distancia. Haz clic en otra cosa."
 }

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QWidget)
 
 from . import labels_above, icons, wheel_guard
-from . import post
+from . import depth_fx, post
 from .output import save_name
 from .preview_nav import Navigator, PreviewView
 from .widgets import Card, ChoiceButtons, SliderRow, flat_style, slider, split_button, value, set_value
@@ -85,6 +85,10 @@ class ImageWindow(QWidget):
         self.original = None            # H×W×3 uint8 of the final picture
         self.shown = None               # …as retouched
         self.alpha = None               # H×W uint8 when the sky was left transparent
+        self.depth = self.solid = None  # the picture's distances (metres), and with glass the ones that stop at it
+        self.sky_arr = None             # a new sky, as a picture of the same size
+        self.focus = None               # the distance in focus (metres); None = the middle of the picture
+        self._distance_pending = False  # what is shown is the quick version: the full one is made when saved or copied
         self.rendered_file = None       # a 16-bit or EXR file Blender wrote, saved as it is
         self.rendered_label = ""
         self.lines = None               # (LineSet, style): the outlines, still vectors, over the picture without them
@@ -229,6 +233,7 @@ class ImageWindow(QWidget):
             line.addWidget(row, 1)
             form.addLayout(line)
         self.side_lay.addWidget(box)
+        self._build_distance_box(self.side_lay)
         self._build_lines_box(self.side_lay)
         self.side_lay.addStretch(1)
         self.reset_btn = QPushButton("Reset retouch")
@@ -394,6 +399,117 @@ class ImageWindow(QWidget):
         QTimer.singleShot(0, self._fit_bar)
 
     # -- the outlines: vectors until the picture is saved ----------------------------------------
+    def _build_distance_box(self, parent_layout) -> None:
+        """Fog, depth of field and a new sky, from the picture's distances (see :mod:`depth_fx`). Only there when the render kept them
+        (Output ▸ Keep distances)."""
+        self.dist_box = Card(tr("Distance"), "window_distance", icon="grp_corrections", kind="column")
+        form = self.dist_box.body_layout
+        self.dist, self.dist_rows = {}, {}
+        for key, label, lo, hi, fmt, hint in depth_fx.CONTROLS:
+            s_ = slider(lo, hi, depth_fx.NEUTRAL[key])
+            s_.valueChanged.connect(self._refresh)
+            row = SliderRow(s_, fmt, hint)
+            self.dist[key], self.dist_rows[key] = s_, row
+            line = QHBoxLayout()
+            name = QLabel(label)
+            name.setMinimumWidth(96)
+            name.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            line.addWidget(name)
+            line.addWidget(row, 1)
+            form.addLayout(line)
+        buttons = QHBoxLayout()
+        self.focus_btn = QPushButton("Focus")
+        self.focus_btn.setCheckable(True)
+        self.focus_btn.setIcon(icons.icon("preview"))
+        self.focus_btn.setToolTip("Then click the picture where it should be sharp (the middle of the picture until then)")
+        self.focus_btn.toggled.connect(self.view.set_pick_mode)
+        self.view.picked.connect(self._focus_picked)
+        self.sky_btn = QPushButton("New sky…")
+        self.sky_btn.setIcon(icons.icon("folder"))
+        self.sky_btn.setToolTip("Puts a picture of your own where the sky is. The light of the scene stays the one it was rendered with: "
+                                "a sky much unlike the original looks pasted on")
+        self.sky_btn.clicked.connect(self._choose_sky)
+        for b in (self.focus_btn, self.sky_btn):
+            b.setMinimumHeight(28)
+            buttons.addWidget(b)
+        form.addLayout(buttons)
+        self.dist_box.setVisible(False)
+        parent_layout.addWidget(self.dist_box)
+
+    def _focus_picked(self, fx: float, fy: float) -> None:
+        self.focus_btn.setChecked(False)
+        if self.depth is None:
+            return
+        h, w = self.depth.shape
+        d = depth_fx.pick(self.depth, fx * w, fy * h)
+        if d is None:
+            self.status.setText(tr("That is sky: it has no distance. Click on something else."))
+            return
+        self.focus = d
+        if value(self.dist["dof"]) <= 0.0:
+            set_value(self.dist["dof"], 1.0)
+        else:
+            self._refresh()
+
+    def _choose_sky(self) -> None:
+        if self.depth is None or self.original is None:
+            return
+        start = QSettings().value(_SETTINGS + "sky_dir", "") or ""
+        path, _f = QFileDialog.getOpenFileName(self, tr("A picture for the sky"), start,
+                                               tr("Pictures") + " (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)")
+        if not path:
+            return
+        img = QImage(path)
+        if img.isNull():
+            self.status.setText(tr("That file could not be read as a picture."))
+            return
+        QSettings().setValue(_SETTINGS + "sky_dir", str(Path(path).parent))
+        h, w = self.original.shape[:2]
+        img = img.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        img = img.copy((img.width() - w) // 2, (img.height() - h) // 2, w, h).convertToFormat(QImage.Format_RGB888)
+        import numpy as np
+        buf = np.frombuffer(img.constBits(), dtype=np.uint8, count=img.bytesPerLine() * h).reshape(h, img.bytesPerLine())
+        self.sky_arr = buf[:, : w * 3].reshape(h, w, 3).copy()
+        self.sky_btn.setText(tr("Original sky"))
+        self.sky_btn.clicked.disconnect()
+        self.sky_btn.clicked.connect(self._original_sky)
+        self._refresh()
+
+    def _original_sky(self) -> None:
+        self.sky_arr = None
+        self.sky_btn.setText(tr("New sky…"))
+        self.sky_btn.clicked.disconnect()
+        self.sky_btn.clicked.connect(self._choose_sky)
+        self._refresh()
+
+    def _distance_values(self) -> dict:
+        return {k: value(s) for k, s in self.dist.items()}
+
+    def _distance_active(self) -> bool:
+        return self.depth is not None and not depth_fx.is_neutral(self._distance_values(), self.sky_arr)
+
+    def _with_distance(self, rgb, quick: bool):
+        """``rgb`` with the distance retouches. ``quick``: on a smaller copy of the picture, scaled back (what the sliders show); else at
+        its own size (what is saved)."""
+        import numpy as np
+        alpha = None if self.alpha is None else self.alpha.astype(np.float32) / 255.0
+        vals = self._distance_values()
+        if not quick:
+            return depth_fx.retouch(rgb, self.depth, self.solid, vals, self.focus, self.sky_arr, alpha)
+        small, sd, k = depth_fx.shrink(rgb, self.depth, 1000)
+        if k == 1:
+            return depth_fx.retouch(rgb, self.depth, self.solid, vals, self.focus, self.sky_arr, alpha)
+        h, w = sd.shape
+        ss = None if self.solid is None else self.solid[:h * k:k, :w * k:k]
+        sky = None if self.sky_arr is None else depth_fx.shrink(self.sky_arr, self.depth, 1000)[0]
+        al = None if alpha is None else alpha[:h * k:k, :w * k:k]
+        fx = depth_fx.retouch(small, sd, ss, vals, self.focus, sky, al)
+        q = QImage(np.ascontiguousarray(fx).data, w, h, 3 * w, QImage.Format_RGB888)
+        H, W = rgb.shape[:2]
+        q = q.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB888)
+        buf = np.frombuffer(q.constBits(), dtype=np.uint8, count=q.bytesPerLine() * H).reshape(H, q.bytesPerLine())
+        return buf[:, : W * 3].reshape(H, W, 3).copy()
+
     def _build_lines_box(self, parent_layout) -> None:
         from PySide6.QtCore import QTimer
         from .section_panel import ColourButton
@@ -738,6 +854,7 @@ class ImageWindow(QWidget):
         """What the window shows, as a picture of its own size: the live frame, or the final picture as retouched (with
         its transparency). Null when there is nothing."""
         if self.mode == "final" and self.shown is not None:
+            self._ensure_full()
             h, w = self.shown.shape[:2]
             if self.alpha is not None and self.alpha.shape == (h, w):
                 import numpy as np
@@ -823,9 +940,29 @@ class ImageWindow(QWidget):
         self.path = Path(path)
         self.clear_outlines()
         self._load_qimage(QImage(str(path)))
+        self._load_depth(path)
         was = self.mode
         self.set_mode("final")
         self._refresh(refit=was != "final")
+
+    def _load_depth(self, path) -> None:
+        """The picture's distances, when its render kept them: the Distance card shows then, neutral."""
+        got = depth_fx.load(path, self.original.shape) if self.original is not None else None
+        self.depth, self.solid = got if got else (None, None)
+        self.focus = None
+        self.sky_arr = None
+        self._distance_pending = False
+        if hasattr(self, "dist"):
+            for key, s in self.dist.items():
+                set_value(s, depth_fx.NEUTRAL[key])
+            self.focus_btn.setChecked(False)
+            self.sky_btn.setText(tr("New sky…"))
+            try:
+                self.sky_btn.clicked.disconnect()
+            except RuntimeError:
+                pass
+            self.sky_btn.clicked.connect(self._choose_sky)
+            self.dist_box.setVisible(self.depth is not None)
 
     def _load_qimage(self, src) -> None:
         """``original`` (and ``alpha``, when the sky is clear) from a picture."""
@@ -853,11 +990,21 @@ class ImageWindow(QWidget):
     def _reset(self):
         for key, s in self.adj.items():
             set_value(s, post.NEUTRAL[key])
+        for key, s in getattr(self, "dist", {}).items():
+            set_value(s, depth_fx.NEUTRAL[key])
+        self.focus = None
+        if self.sky_arr is not None:
+            self._original_sky()
 
     def _refresh(self, *_a, refit: bool = False):
         if self.original is None:
             return
-        out = post.adjust(self.original, self.adjustments())
+        base = self.original
+        self._distance_pending = False
+        if self._distance_active():
+            base = self._with_distance(base, quick=True)
+            self._distance_pending = base.shape == self.original.shape
+        out = post.adjust(base, self.adjustments())
         self.shown = out
         h, w = out.shape[:2]
         if self.alpha is not None and self.alpha.shape == (h, w):
@@ -869,9 +1016,20 @@ class ImageWindow(QWidget):
             qimg = QImage(out.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.view.set_pixmap(QPixmap.fromImage(qimg), refit=refit is True)
 
+    def _ensure_full(self) -> None:
+        """The sliders of Distance show a quick version on a smaller copy; what is saved or copied is made at the picture's own size."""
+        if self._distance_pending and self._distance_active() and self.original is not None:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                self.shown = post.adjust(self._with_distance(self.original, quick=False), self.adjustments())
+            finally:
+                QApplication.restoreOverrideCursor()
+            self._distance_pending = False
+
     def save_to(self, path: str) -> bool:
         if self.shown is None:
             return False
+        self._ensure_full()
         h, w = self.shown.shape[:2]
         jpeg = Path(path).suffix.lower() in (".jpg", ".jpeg")
         if self.alpha is not None and self.alpha.shape == (h, w):

@@ -1,0 +1,72 @@
+"""From the job to the window, with a real Blender: a render that keeps its distances leaves <picture>.depth.npz beside the PNG (with the
+second depth that stops at the pane of glass in front of the wall), and the window then fogs, blurs and changes the sky. The render that
+does not ask for them leaves no file. argv: <ingetrazo-src> <render-studio repo> <out dir> <blender.exe>"""
+import copy, json, math, os, subprocess, sys
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+SRC, REPO, OUT = [os.path.abspath(a) for a in sys.argv[1:4]]
+BLENDER = sys.argv[4] if len(sys.argv) > 4 else None
+sys.path[:0] = [SRC, REPO]
+from pathlib import Path
+import numpy as np
+from PySide6.QtWidgets import QApplication
+qa = QApplication.instance() or QApplication([])
+from PySide6.QtGui import QImage, QVector3D
+from core.camera import OrbitCamera
+from core.materials import Material
+from core.scene import Scene
+from render_studio import depth_fx, panel as P
+from render_studio.preview import ImageWindow
+from render_studio.widgets import set_value
+
+fails = []
+def ok(c, w):
+    print(("PASS " if c else "FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+if not BLENDER:
+    print("(no Blender given)"); sys.exit(0)
+out = Path(OUT); out.mkdir(parents=True, exist_ok=True)
+scene = Scene()
+scene.materials["Vidre"] = Material("Vidre", color=(0.8, 0.9, 0.95), opacity=0.25)
+def quad(pts, attrs):
+    f = scene.mesh.add_face([QVector3D(*q) for q in pts]); f.attrs.update(attrs)
+quad([(-40, -40, 0), (40, -40, 0), (40, 40, 0), (-40, 40, 0)], {"color": (0.5, 0.5, 0.5)})
+quad([(-12, 4, 0), (12, 4, 0), (12, 4, 14), (-12, 4, 14)], {"color": (0.85, 0.08, 0.08)})            # the red wall, 4 m from the origin
+quad([(-3, 0, 0), (3, 0, 0), (3, 0, 5), (-3, 0, 5)], {"mat": "Vidre", "color": (0.8, 0.9, 0.95), "opacity": 0.25})
+cam = OrbitCamera(); cam.target = QVector3D(0, 0, 2.5); cam.distance = 14
+cam.yaw = math.radians(-90); cam.pitch = math.radians(0)
+
+def render(name, depth):
+    d = out / name
+    job, script = P.write_studio_job(scene, cam, d, "clear", {}, engine="eevee", quality=0, width=400, height=300,
+                                     materials=copy.deepcopy({}), live=False)
+    data = json.loads(job.read_text(encoding="utf-8"))
+    data["studio"]["auto_exposure"] = False; data["exposure"] = -0.4
+    if depth:
+        data["studio"]["depth"] = True
+    job.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    r = subprocess.run([BLENDER, "-b", "--factory-startup", "--python", str(script), "--", str(job)],
+                       capture_output=True, text=True, timeout=600)
+    return Path(data["output"]), r.stdout + r.stderr
+
+png, log = render("plain", False)
+ok(png.is_file() and not Path(depth_fx.depth_file(png)).exists(), "a render that does not ask: the picture and no distances file")
+png, log = render("kept", True)
+ok(png.is_file() and Path(depth_fx.depth_file(png)).is_file(), "a render that asks: the distances beside the picture")
+got = depth_fx.load(png, (300, 400))
+ok(got is not None, "…of the picture's own size")
+depth, solid = got
+ok(solid is not None, "…with the second depth, because the picture has glass")
+mid = (150, 200)
+ok(3.5 < float(solid[mid]) < 14.5 and float(depth[mid]) > float(solid[mid]) + 3, f"…it stops at the pane ({float(solid[mid]):.1f} m) where the other goes to the wall ({float(depth[mid]):.1f} m)")
+ok(float(depth[-5, 200]) < float(solid[mid]), "the ground at the foot of the picture is nearer than the pane")
+ok("depth failed" not in log, "Blender did not say it failed")
+
+w = ImageWindow(); w.show(); w.set_image(png); qa.processEvents()
+ok(w.dist_box.isVisible() and w.solid is not None, "the window shows the Distance card with the glass known")
+base = w.shown.copy()
+set_value(w.dist["fog"], 1.0); qa.processEvents()
+ok(not np.array_equal(w.shown, base), "fog changes the real render")
+set_value(w.dist["fog"], 0.0); set_value(w.dist["dof"], 1.0); qa.processEvents()
+ok(not np.array_equal(w.shown, base), "depth of field changes the real render")
+print("FAILED" if fails else "ALL PASSED", len(fails))
+sys.exit(1 if fails else 0)
