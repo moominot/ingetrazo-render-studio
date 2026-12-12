@@ -1,6 +1,6 @@
 # Estat i feina pendent (totes les extensions)
 
-Actualitzat el 12-12-2026. Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
+Actualitzat el 12-12-2026 (neteja de branques feta). Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
 
 ## Les extensions
 
@@ -20,7 +20,7 @@ Als dos repositoris, `main` és la branca bona.
 - `layouts.BASIC` ha passat a 3: qui tingués una vista simple desada torna a la nova per defecte.
 - Pendent a l'issue #9: respondre si la Render Studio Library entra en els plans d'integració.
 - Tancats: #8 (Match Photo, arreglat a la 0.30.1) i #11 (panell construït quan cal, a la 0.30.5).
-- Branques per esborrar a GitHub (el servidor no ho deixa fer des de la sessió): `claude/jolly-goldberg-ndgp00`, `feat/param-registry` (fusionades); `wip/bento-panel-2026-11-25` (descartada); `wip/stash-grass-igmat-2026-11-25` i `wip/local-main-uncommitted-2026-11-25` (superades per `main`); `preview-improvement-plan` (pla copiat a `docs/`); i les d'abans de la 0.26 ja contingudes en una etiqueta: `claude/beautiful-hopper-3z4owq`, `pbr-texture-sets`, `render-studio-0.11`, `claude/festive-euler-osjteh`, `render-studio-0.13-proxies`, `fast-document-hooks-0.14`, `ccr-a1106d3c-sy1cyg`, `expert-blender`.
+- Branques: el 12-12-2026 s'han esborrat a GitHub totes les fusionades i les superades de Render Studio, de la Library/dc_tools i del catàleg (48 remotes) i les locals que en depenien. Queda `wip/bento-panel-2026-11-25` (descartada: es pot esborrar quan es vulgui). Als clons locals, `preview-improvement-plan` encara és a la carpeta `rs-preview-plan` (només local).
 
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
@@ -35,9 +35,6 @@ Són còpies de feina de l'ordinador local, **sense revisar ni provar**. No les 
 
 | Repositori | Branca | Què és |
 |---|---|---|
-| ingetrazo-render-studio | `wip/local-main-uncommitted-2026-11-25` | canvis vells sense commit sobre el `main` antic (0.28) |
-| ingetrazo-render-studio | `wip/stash-grass-igmat-2026-11-25` | «igmat + densitat d'herba + readme», apartat amb `git stash` |
-| ingetrazo-render-studio | `preview-improvement-plan` | el pla és ara a [../preview-plan.md](../preview-plan.md) (P9 fet, la resta pendent de decidir); la branca ja no cal |
 | ingetrazo-skp-dc-import | `wip/local-dc-tools-0.3.6-uncommitted-2026-11-25` | **revisada: no hi queda res a recuperar** (el codi ja és a `main`; les proves que hi faltaven hi van entrar amb el PR #20) |
 | ingetrazo-skp-dc-import | `wip/library-redesign-folder-2026-11-25` | **revisada: no hi queda res a recuperar** (esborrany anterior a la 0.8.0) |
 | moominot/ingetrazo (*fork*) | `wip/wheel-guard-2026-11-25` | correcció del nucli perquè la roda no canviï valors (incidència #1483). Abans d'obrir cap PR, cal el vistiplau de l'usuari. Proves a mitges: les específiques passaven; no consta el resultat de la bateria sencera |
@@ -55,7 +52,7 @@ Són còpies de feina de l'ordinador local, **sense revisar ni provar**. No les 
 
 ## Render Studio: pendent
 
-Pla complet: [pla-render-studio.md](pla-render-studio.md).
+Pla complet: [pla-render-studio.md](pla-render-studio.md). Pla de la vista prèvia en directe: [../preview-plan.md](../preview-plan.md) (P9 fet, la resta pendent de decidir).
 
 - Aplicar el criteri de l'**ull i la vista bàsica** a Principal i Estil (a Entorn i Secció ja hi és).
 - **Icones** davant el nom de cada grup: les targetes ja en tenen; comproveu que no en falti cap.
