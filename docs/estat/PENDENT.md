@@ -22,6 +22,18 @@ Als dos repositoris, `main` és la branca bona.
 - Tancats: #8 (Match Photo, arreglat a la 0.30.1) i #11 (panell construït quan cal, a la 0.30.5).
 - Branques: el 12-12-2026 s'han esborrat a GitHub totes les fusionades i les superades de Render Studio, de la Library/dc_tools i del catàleg (49 remotes) i les locals que en depenien. També la descartada `wip/bento-panel-2026-11-25`. Al repositori només queda `main`. Als clons locals, `preview-improvement-plan` encara és a la carpeta `rs-preview-plan` (només local).
 
+## Al `main` sense publicar (12-12-2026, proves pendents)
+
+Tot és a `main` però **no hi ha versió nova** (la publicada continua sent la 0.30.5). Falta provar-ho dins IngeTrazo abans de publicar.
+
+- **Retoc per distància**: pestanya Sortida ▸ «Guarda les distàncies»; Blender desa `<imatge>.depth.npz` (profunditat i, amb vidre, la profunditat que s'atura al vidre). La finestra final té la targeta «Distància»: boira, desenfocament, zona nítida, botó Focus (clic a la imatge) i cel nou. Codi a `render_studio/depth_fx.py`; proves `test_depth_fx_offline`, `test_depth_window_offline`, `test_depth_blender` i `test_depth_job_blender` (aquestes dues amb Blender). Idea de fons: les passades del PR #1817 del nucli (només és una idea; no depèn d'aquell PR).
+- **Botó Focus al grup Càmera** del tauler: un clic a la vista prèvia posa el punt focal a la distància del model clicat.
+- **Profunditat de camp**: el control vol dir el mateix desenfocament a qualsevol distància (abans era quasi invisible). Els dibuixos que tinguin un valor guardat es veuran més desenfocats que abans.
+- **Descarregar Blender amb un clic** (caixa «cal Blender» i grup «Blender» a Expert): descarrega el Blender portàtil oficial amb comprovació SHA-256.
+- **Material del terra** a la vista simple només amb el terra «Custom» (`layouts.BASIC` puja a 4: qui tingui una vista simple desada torna a la nova).
+- Sense provar: vista prèvia en viu amb el desenfocament nou, model gran, imatges de 4000 px de punta a punta, i Highlights combinats amb el retoc per distància.
+- Només al repositori de Render Studio: res al nucli.
+
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
 - Catàleg `ingelibre/ingetrazo-extensions`: la petició de Render Studio 0.30.0 (les de 0.29.0, Library 0.8.0 i dc_tools 0.3.9 es varen acceptar el 27-11-2026).
