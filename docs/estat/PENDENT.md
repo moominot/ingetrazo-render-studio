@@ -20,7 +20,7 @@ Als dos repositoris, `main` és la branca bona.
 - `layouts.BASIC` ha passat a 3: qui tingués una vista simple desada torna a la nova per defecte.
 - Pendent a l'issue #9: respondre si la Render Studio Library entra en els plans d'integració.
 - Tancats: #8 (Match Photo, arreglat a la 0.30.1) i #11 (panell construït quan cal, a la 0.30.5).
-- Branques: el 12-12-2026 s'han esborrat a GitHub totes les fusionades i les superades de Render Studio, de la Library/dc_tools i del catàleg (48 remotes) i les locals que en depenien. Queda `wip/bento-panel-2026-11-25` (descartada: es pot esborrar quan es vulgui). Als clons locals, `preview-improvement-plan` encara és a la carpeta `rs-preview-plan` (només local).
+- Branques: el 12-12-2026 s'han esborrat a GitHub totes les fusionades i les superades de Render Studio, de la Library/dc_tools i del catàleg (49 remotes) i les locals que en depenien. També la descartada `wip/bento-panel-2026-11-25`. Al repositori només queda `main`. Als clons locals, `preview-improvement-plan` encara és a la carpeta `rs-preview-plan` (només local).
 
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
