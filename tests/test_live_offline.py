@@ -80,7 +80,8 @@ glb = live._work / "model.glb"
 t_glb = glb.stat().st_mtime_ns
 app.scene.version += 1                                                         # the model changed
 ok(wait(lambda: live.loads == 2), "changing the model reloads the scene")
-ok(live.starts == 1 and any(l.startswith("reload") for l in log_lines()), "...in the same Blender (no new start)")
+ok(live.starts == 1 and any(l.startswith(("reload", "update_model")) for l in log_lines()),
+   "...in the same Blender (no new start; the model comes as a patch or a reload)")
 ok(glb.stat().st_mtime_ns != t_glb, "...with the model exported again")
 n1 = len([l for l in log_lines() if l.startswith("render")])
 ok(wait(lambda: len([l for l in log_lines() if l.startswith("render")]) > n1), "and a new image comes")

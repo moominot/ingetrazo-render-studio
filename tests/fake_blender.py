@@ -28,6 +28,10 @@ for line in sys.stdin:
         job = load(req["reload"], "reload")
         print("INGETRAZO ready", flush=True)
         continue
+    if req.get("update_model"):          # the model patched, not rebuilt
+        job = load(req["update_model"], "update_model")
+        print("INGETRAZO ready", flush=True)
+        continue
     if req.get("update"):
         job = load(req["update"], "update")
         print("INGETRAZO ready", flush=True)
