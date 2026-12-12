@@ -595,6 +595,22 @@ class _ReusedProc:
         return QProcess.Running
 
 
+class _LinkLabel(QLabel):
+    """A line of text that wraps and acts like a link: a click on it emits ``clicked``."""
+    clicked = Signal()
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setWordWrap(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet("color: palette(link); text-decoration: underline")
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class StudioPanel(QWidget):
     finished = Signal(object)            # Path of the image, or None
 
@@ -930,6 +946,13 @@ class StudioPanel(QWidget):
         form_h.addRow(self.skyline_more)
         self.skyline_note = self._caption("")
         form_h.addRow(self.skyline_note)
+        # A photo of the real place often does better than a drawn skyline: the way to it, where it is looked for.
+        # A label that wraps, not a button: the words are longer than a narrow tray is wide.
+        self.own_photo = _LinkLabel("Use a photo of mine as the background…")
+        self.own_photo.setToolTip("Shows a picture of yours flat behind the model, instead of the sky "
+                                  "(Background ▸ Show ▸ Fixed picture).")
+        self.own_photo.clicked.connect(self._use_own_photo)
+        form_h.addRow(self.own_photo)
         self.skyline_type.currentIndexChanged.connect(lambda _i: self._skyline_enable())
         self.skyline_type.currentIndexChanged.connect(self._swatches_follow)
         self.preset.currentIndexChanged.connect(self._swatches_follow)
@@ -2367,6 +2390,12 @@ class StudioPanel(QWidget):
         self.bg_note.setText(tr("The Output tab leaves the sky transparent, so this background will not show in the "
                                 "render. Untick «Transparent sky» there.") if hidden else "")
         self._form_bg.setRowVisible(self.bg_note, hidden)
+
+    def _use_own_photo(self) -> None:
+        """Horizon's «Use a photo of mine…»: the background becomes the fixed picture, and with none chosen yet, the file dialog."""
+        self.bg_mode.setCurrentIndex(max(0, self.bg_mode.findData("picture")))
+        if not self.backdrop.currentData():
+            self.backdrop.setCurrentIndex(self.backdrop.findData(_CHOOSE))
 
     def _backdrop_changed(self, i):
         if self.backdrop.itemData(i) == _CHOOSE:
