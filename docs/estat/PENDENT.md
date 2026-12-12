@@ -1,17 +1,26 @@
 # Estat i feina pendent (totes les extensions)
 
-Actualitzat el 27-11-2026. Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
+Actualitzat el 12-12-2026. Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
 
 ## Les extensions
 
 | Extensió | Carpeta | Repositori | Versió publicada |
 |---|---|---|---|
-| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.30.3 |
+| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.30.5 (el `main` porta a sobre els canvis del PR #12, sense versió nova) |
 | Render Studio Library | `asset_manager/` | `moominot/ingetrazo-skp-dc-import` | 0.8.0 |
 | Components dinàmics | `dc_tools/` | el mateix | 0.3.9 |
 | Fitxers .skp | `skp_dc_import/` | el mateix | 0.8.1 |
 
 Als dos repositoris, `main` és la branca bona.
+
+## Render Studio dins IngeTrazo
+
+- Des d'IngeTrazo 0.6.5 (9-12-2026) Render Studio hi ve inclòs i és el render principal (issue #9). El repositori continua sent on es desenvolupa; cada versió nova la porta IngeTrazo.
+- El PR #12 (còpia de la 0.6.6, versió 0.30.5.1: **Highlights**, balanç de blancs en kelvin a la vista simple, **Horizon** amb foto pròpia) és fusionat. Proves a `tests/test_highlights_offline.py`. Sense provar dins Blender (compositor amb cel transparent).
+- `layouts.BASIC` ha passat a 3: qui tingués una vista simple desada torna a la nova per defecte.
+- Pendent a l'issue #9: respondre si la Render Studio Library entra en els plans d'integració.
+- Tancats: #8 (Match Photo, arreglat a la 0.30.1) i #11 (panell construït quan cal, a la 0.30.5).
+- Branques ja fusionades a `main` i encara per esborrar a GitHub: `claude/jolly-goldberg-ndgp00`, `feat/param-registry`.
 
 ## Peticions obertes (comproveu-ne l'estat abans de fer res)
 
