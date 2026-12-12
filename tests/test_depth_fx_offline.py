@@ -1,4 +1,5 @@
 """Retouches by distance (render_studio/depth_fx.py): fog, depth of field and a new sky, on arrays: no Blender,
+# (the pictures here are small, so the strengths are large: a blur of several pixels needs them)
 no window. argv: <ingetrazo-src> <render-studio repo> (the first is not needed here)"""
 import os, sys
 REPO = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else os.getcwd()
@@ -49,7 +50,7 @@ chk = np.repeat(check[..., None], 3, 2)
 d_far = np.full((H, W), 40.0, np.float32)
 ok(D.depth_of_field(chk, d_far, 40.0, 1.0) is chk, "depth of field: all in focus, the picture itself")
 ok(D.depth_of_field(chk, d_far, 5.0, 0.0) is chk, "depth of field: strength 0 changes nothing")
-blur = D.depth_of_field(chk, d_far, 5.0, 1.5)
+blur = D.depth_of_field(chk, d_far, 5.0, 12.0)
 ok(blur.astype(float).std() < chk.astype(float).std() * 0.25, "depth of field: what is far from the focus is blurred")
 ok(blur.dtype == np.uint8 and blur.shape == chk.shape, "…as the same kind of picture")
 ok(abs(float(blur.mean()) - float(chk.mean())) < 4, "…without getting lighter or darker")
@@ -58,12 +59,12 @@ depth = np.full((H, W), 40.0, np.float32)
 depth[20:40, 30:50] = 5.0
 scene = np.repeat(check[..., None], 3, 2).copy()
 scene[20:40, 30:50] = (200, 30, 30)
-out = D.depth_of_field(scene, depth, 5.0, 1.5)
+out = D.depth_of_field(scene, depth, 5.0, 12.0)
 ok(np.array_equal(out[24:36, 34:46], scene[24:36, 34:46]), "depth of field: the object in focus keeps its own pixels")
 ok(out[0:10, 0:10].astype(float).std() < scene[0:10, 0:10].astype(float).std() * 0.5, "…and the background beside it is blurred")
-bigger = D.depth_of_field(chk, d_far, 5.0, 2.0).astype(float).std()
+bigger = D.depth_of_field(chk, d_far, 5.0, 16.0).astype(float).std()
 ok(bigger <= blur.astype(float).std() + 1e-6, "depth of field: more strength, more blur")
-skyblur = D.depth_of_field(chk, sky, 5.0, 1.0)
+skyblur = D.depth_of_field(chk, sky, 5.0, 8.0)
 ok(skyblur.astype(float).std() < chk.astype(float).std() * 0.3, "depth of field: the sky counts as very far, not as an error")
 ok(np.isfinite(D.coc_px(sky, 5.0, 1.0, W)).all(), "…and its circle of confusion is finite")
 

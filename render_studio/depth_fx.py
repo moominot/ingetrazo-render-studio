@@ -13,6 +13,9 @@ import numpy as np
 #: Blender writes ~1e10 where the ray hit nothing (the sky).
 SKY = 1.0e8
 
+#: The widest blur, at strength 1, as a share of the picture's width (a radius in pixels): 0.8 % is a shallow depth of field, not a smear.
+SHARE = 0.008
+
 
 def _float(rgb):
     return rgb.astype(np.float32) / 255.0 if rgb.dtype == np.uint8 else rgb.astype(np.float32)
@@ -74,10 +77,10 @@ def fog(rgb, depth, color=(0.80, 0.85, 0.92), start=20.0, thickness=150.0, amoun
 
 def coc_px(depth, focus, strength, width):
     """Circle-of-confusion radius in pixels: grows with the distance in front of or behind ``focus``
-    (as a share of it), up to ``strength`` × 2 % of the picture's width. Sky counts as very far."""
+    (as a share of it), up to ``strength`` × :data:`SHARE` of the picture's width. Sky counts as very far."""
     d = np.minimum(depth, focus * 50.0)
     k = np.abs(d - focus) / max(focus, 1e-3)
-    return np.clip(k, 0.0, 1.0) * float(strength) * 0.02 * width
+    return np.clip(k, 0.0, 1.0) * float(strength) * SHARE * width
 
 
 def depth_of_field(rgb, depth, focus, strength=1.0, levels=6, solid=None, glass_opacity=0.3):
