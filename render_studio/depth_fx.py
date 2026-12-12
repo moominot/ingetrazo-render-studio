@@ -75,26 +75,27 @@ def fog(rgb, depth, color=(0.80, 0.85, 0.92), start=20.0, thickness=150.0, amoun
     return _back(x * (1 - t[..., None]) + c * t[..., None], rgb)
 
 
-def coc_px(depth, focus, strength, width):
+def coc_px(depth, focus, strength, width, zone=0.0):
     """Circle-of-confusion radius in pixels: grows with the distance in front of or behind ``focus``
-    (as a share of it), up to ``strength`` × :data:`SHARE` of the picture's width. Sky counts as very far."""
+    (as a share of it), up to ``strength`` × :data:`SHARE` of the picture's width. Sky counts as very far.
+    ``zone`` (0..1) is the share of the focus distance, either side of it, that stays sharp."""
     d = np.minimum(depth, focus * 50.0)
-    k = np.abs(d - focus) / max(focus, 1e-3)
+    k = np.abs(d - focus) / max(focus, 1e-3) - float(zone)
     return np.clip(k, 0.0, 1.0) * float(strength) * SHARE * width
 
 
-def depth_of_field(rgb, depth, focus, strength=1.0, levels=6, solid=None, glass_opacity=0.3):
+def depth_of_field(rgb, depth, focus, strength=1.0, levels=6, solid=None, glass_opacity=0.3, zone=0.0):
     """Blur by distance from the in-focus plane ``focus`` (metres). ``strength`` 0..2. Each pixel takes
     the blur of its own circle of confusion, from ``levels`` precomputed ones (blended between the two
     nearest), so what is in focus stays sharp and the foreground never smears onto its own edge.
     Through a pane of glass (``solid``, see :func:`glass_mask`) the blur is that of the pane for its
     share ``glass_opacity`` of what is seen and that of what is behind it for the rest."""
     x = _float(rgb)
-    r = coc_px(depth, focus, strength, x.shape[1])
+    r = coc_px(depth, focus, strength, x.shape[1], zone)
     g = glass_mask(depth, solid)
     if g.any():
         a = float(glass_opacity)
-        r = np.where(g, a * coc_px(solid, focus, strength, x.shape[1]) + (1.0 - a) * r, r)
+        r = np.where(g, a * coc_px(solid, focus, strength, x.shape[1], zone) + (1.0 - a) * r, r)
     top = float(r.max())
     if top < 0.5:
         return rgb
@@ -168,10 +169,11 @@ def shrink(rgb, depth, max_width=1200):
 #: The sliders of the window: key, label, minimum, maximum, how the value reads, what it does.
 CONTROLS = (
     ("fog", "Fog", 0.0, 1.0, "{:.2f}", "Veils what is far with the colour of the sky's light: the farther, the more"),
-    ("dof", "Depth of field", 0.0, 2.0, "{:.2f}", "Blurs what is in front of and behind the distance in focus (click “Focus” "
-                                                   "and then the picture to choose it)"),
+    ("dof", "Blur", 0.0, 2.0, "{:.2f}", "How blurred what is out of focus gets: 0 is none (click “Focus” and then the picture to "
+                                        "choose what stays sharp)"),
+    ("zone", "Sharp zone", 0.0, 1.0, "{:.2f}", "How far in front of and behind the focus it stays sharp, as a share of its distance"),
 )
-NEUTRAL = {"fog": 0.0, "dof": 0.0}
+NEUTRAL = {"fog": 0.0, "dof": 0.0, "zone": 0.0}
 
 
 def depth_file(png):
@@ -199,7 +201,7 @@ def load(png, shape):
 
 
 def is_neutral(values, sky=None):
-    return sky is None and all(abs(float(values.get(k, v)) - v) < 1e-6 for k, v in NEUTRAL.items())
+    return sky is None and all(abs(float(values.get(k, 0.0))) < 1e-6 for k in ("fog", "dof"))     # (the sharp zone alone changes nothing)
 
 
 def default_focus(depth):
@@ -234,5 +236,5 @@ def retouch(rgb, depth, solid, values, focus=None, sky_rgb=None, alpha=None):
         out = fog(out, depth, start=start, thickness=thick, amount=fogv, solid=solid)
     dof = float(values.get("dof", 0.0))
     if dof > 0.0:
-        out = depth_of_field(out, depth, focus if focus else default_focus(depth), dof, solid=solid)
+        out = depth_of_field(out, depth, focus if focus else default_focus(depth), dof, solid=solid, zone=float(values.get("zone", 0.0)))
     return out

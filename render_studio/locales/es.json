@@ -1197,5 +1197,9 @@
 "A picture for the sky": "Una imagen para el cielo",
 "Pictures": "Imágenes",
 "That file could not be read as a picture.": "Este archivo no se ha podido leer como imagen.",
-"That is sky: it has no distance. Click on something else.": "Eso es cielo: no tiene distancia. Haz clic en otra cosa."
+"That is sky: it has no distance. Click on something else.": "Eso es cielo: no tiene distancia. Haz clic en otra cosa.",
+"Blur": "Desenfoque",
+"How blurred what is out of focus gets: 0 is none (click “Focus” and then the picture to choose what stays sharp)": "Cuánto se desenfoca lo que está fuera de foco: 0 es nada (pulsa «Enfocar» y luego la imagen para elegir qué queda nítido)",
+"Sharp zone": "Zona nítida",
+"How far in front of and behind the focus it stays sharp, as a share of its distance": "Hasta dónde, delante y detrás del foco, se mantiene nítido, en proporción a su distancia"
 }

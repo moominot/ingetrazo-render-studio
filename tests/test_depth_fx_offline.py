@@ -68,6 +68,14 @@ skyblur = D.depth_of_field(chk, sky, 5.0, 8.0)
 ok(skyblur.astype(float).std() < chk.astype(float).std() * 0.3, "depth of field: the sky counts as very far, not as an error")
 ok(np.isfinite(D.coc_px(sky, 5.0, 1.0, W)).all(), "…and its circle of confusion is finite")
 
+# --- the sharp zone
+near_f = np.full((H, W), 5.0, np.float32); near_f[:, W // 2:] = 6.0               # a fifth farther than the focus on the right
+a0 = D.depth_of_field(chk, near_f, 5.0, 40.0)
+a1 = D.depth_of_field(chk, near_f, 5.0, 40.0, zone=0.5)
+ok(a0[:, W // 2 + 5:].astype(float).std() < chk.astype(float).std() * 0.6, "sharp zone 0: a fifth beyond the focus is already blurred")
+ok(np.array_equal(a1[:, W // 2:], chk[:, W // 2:]), "…a sharp zone of half the distance keeps it sharp")
+ok(D.is_neutral({"fog": 0, "dof": 0, "zone": 0.7}) and not D.is_neutral({"dof": 0.3}), "a sharp zone alone is no retouch")
+
 # --- a new sky
 sky_rgb = np.full((H, W, 3), (10, 20, 30), np.uint8)
 d = np.full((H, W), 12.0, np.float32)

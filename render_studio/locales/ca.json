@@ -1197,5 +1197,9 @@
 "A picture for the sky": "Una imatge per al cel",
 "Pictures": "Imatges",
 "That file could not be read as a picture.": "Aquest fitxer no s'ha pogut llegir com a imatge.",
-"That is sky: it has no distance. Click on something else.": "Això és cel: no té distància. Clica una altra cosa."
+"That is sky: it has no distance. Click on something else.": "Això és cel: no té distància. Clica una altra cosa.",
+"Blur": "Desenfocament",
+"How blurred what is out of focus gets: 0 is none (click “Focus” and then the picture to choose what stays sharp)": "Quant es desenfoca el que és fora de focus: 0 és gens (prem «Focus» i després la imatge per triar què queda nítid)",
+"Sharp zone": "Zona nítida",
+"How far in front of and behind the focus it stays sharp, as a share of its distance": "Fins on, davant i darrere del focus, es manté nítid, en proporció a la seva distància"
 }
