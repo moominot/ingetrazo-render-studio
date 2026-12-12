@@ -144,8 +144,35 @@ class ExpertTab(QWidget):
         self.layout_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.layout_box.setMinimumContentsLength(8)
 
-        self.rows: dict = {}
-        self.headers: list = []                      # (label, [keys])
+        # The groups and the rows (a mirror of each control: most of this page's cost) are made the first time the page is
+        # looked at or asked for (``rows``, ``headers``): with the Expert mode off, they never are.
+        self._rows: dict = {}
+        self._headers: list = []                     # (label, [keys])
+        self._rows_built = False
+        self.filter.set_shown(shown)
+        for key, control in self.controls.items():
+            for signal in bindings.change_signals(control):
+                signal.connect(self._changed)
+        self._fill_layouts()
+        self.refresh()
+
+    # -- the groups and rows, made when first needed -----------------------------------------
+    @property
+    def rows(self) -> dict:
+        self.ensure_rows()
+        return self._rows
+
+    @property
+    def headers(self) -> list:
+        self.ensure_rows()
+        return self._headers
+
+    def ensure_rows(self) -> None:
+        """Make the groups and their rows, once."""
+        if self._rows_built:
+            return
+        self._rows_built = True
+        v = self.layout()
         for tab_key, (tab_name, groups) in params.TABS.items():
             for group in groups:
                 keys = [p.key for p in params.PARAMS if p.tab == tab_key and p.group == group and p.key in self.controls]
@@ -154,20 +181,18 @@ class ExpertTab(QWidget):
                 header = widgets.Card(f"{tr(tab_name)} ▸ {tr(params.GROUPS[group])}", f"expert_{tab_key}_{group}",
                                       icon=GROUP_ICONS.get(group, "grp_" + group), kind="column")
                 v.addWidget(header)
-                self.headers.append((header, keys))
+                self._headers.append((header, keys))
                 for key in keys:
                     try:
-                        self.rows[key] = _Row(self, params.BY_KEY[key], self.controls[key])
+                        self._rows[key] = _Row(self, params.BY_KEY[key], self.controls[key])
                     except Exception:  # noqa: BLE001 - one control without a mirror must not take the page with it
                         _log.exception("no expert row for %s", key)
                         continue
-                    header.body_layout.addWidget(self.rows[key])
+                    header.body_layout.addWidget(self._rows[key])
         v.addStretch(1)
-        self.filter.set_shown(shown)
-        for key, control in self.controls.items():
-            for signal in bindings.change_signals(control):
-                signal.connect(self._changed)
-        self._fill_layouts()
+        late = getattr(self.panel, "polish_late", None)       # what the panel does to every widget once it is built
+        if late is not None:
+            late(self)
         self.refresh()
 
     # -- the layout ------------------------------------------------------------------------
@@ -286,9 +311,11 @@ class ExpertTab(QWidget):
             model = look_model.from_v1(self.panel.settings_dict())
         except Exception:  # noqa: BLE001 - while the panel is being built
             return
-        model.update({key: self.controls[key].currentData() for key in self.rows
+        if not self._rows_built:                    # nothing to show yet: made when the page is first looked at
+            return
+        model.update({key: self.controls[key].currentData() for key in self._rows
                       if params.BY_KEY[key].local and params.BY_KEY[key].kind == "choice"})
-        for key, row in self.rows.items():
+        for key, row in self._rows.items():
             row.mirror.pull()
             row.show_eye(key in self.filter.shown)
             applies = params.applies(row.param, model)
@@ -304,10 +331,10 @@ class ExpertTab(QWidget):
 
     def _filter_rows(self) -> None:
         words = _plain(self.search.text()).split()
-        for header, keys in self.headers:
+        for header, keys in self._headers:
             any_left = False
             for key in keys:
-                row = self.rows.get(key)
+                row = self._rows.get(key)
                 if row is None:
                     continue
                 text = _plain(f"{header.title()} {row.name.text()} {row.param.label}")
@@ -319,4 +346,5 @@ class ExpertTab(QWidget):
 
     def showEvent(self, ev):  # noqa: N802 (Qt)
         super().showEvent(ev)
+        self.ensure_rows()
         self.refresh()

@@ -11,7 +11,7 @@ tab found.
 """
 from __future__ import annotations
 
-from .i18n import language, tr, translate_on_show  # noqa: F401
+from .i18n import language, tr, translate_on_show, translate_tree  # noqa: F401
 
 import json
 import logging
@@ -1193,12 +1193,7 @@ class StudioPanel(QWidget):
         for combo in (self.engine, self.quality):
             combo.currentIndexChanged.connect(self._update_summary)
         self.width.valueChanged.connect(self._update_summary)
-        for combo in self.findChildren(QComboBox):       # every list box, the late ones too: a long name must not widen a narrow tray
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(8)
-            combo.setSizePolicy(QSizePolicy.Ignored, combo.sizePolicy().verticalPolicy())     # may be narrower than its text
-        for box in self.findChildren(QCheckBox):           # a long label must not widen a narrow tray either
-            box.setSizePolicy(QSizePolicy.Ignored, box.sizePolicy().verticalPolicy())
+        self._shape_fields(self)
         self._init_document_settings()
         for card in self._page_cards():
             card.unfolded.connect(lambda c=card: self._accordion(c))
@@ -1207,6 +1202,23 @@ class StudioPanel(QWidget):
         self.check_blender()
         labels_above.apply(self)
         wheel_guard.watch(self)          # (the wheel scrolls; it changes only a picked field)
+
+    @staticmethod
+    def _shape_fields(root: QWidget) -> None:
+        """Every list box and tick box of ``root``: a long name must not widen a narrow tray."""
+        for combo in root.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(8)
+            combo.setSizePolicy(QSizePolicy.Ignored, combo.sizePolicy().verticalPolicy())     # may be narrower than its text
+        for box in root.findChildren(QCheckBox):
+            box.setSizePolicy(QSizePolicy.Ignored, box.sizePolicy().verticalPolicy())
+
+    def polish_late(self, root: QWidget) -> None:
+        """What is done to the panel's widgets once it is built, for those a page makes later (the Expert page's rows)."""
+        self._shape_fields(root)
+        labels_above.apply(root)
+        wheel_guard.watch(root)
+        translate_tree(root)
 
     @staticmethod
     def _caption(text: str) -> QLabel:
