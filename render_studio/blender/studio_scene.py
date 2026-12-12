@@ -283,6 +283,24 @@ def set_hdri(scene, path, rotation_deg=0.0, strength=1.0, light=True):
 _DOF = {"amount": 0.0, "focus": 0.0}          # the job's depth of field, kept for the live view's cameras
 
 
+#: How blurred what is half as far (or twice as far) as the focus gets at amount 1, as a share of the picture's width (the blur's radius).
+#: What a lens really does at the distances of a building is a pixel or two at most, whatever the f-stop, so «Depth of field» would show
+#: nothing: the aperture is worked out from this, for the focal length, the sensor and the distance in focus the camera has, and the
+#: slider means the same everywhere. (Blender's widest aperture is f/0.1: the amount tops out there for a long focal length.)
+DOF_SHARE = 0.004
+
+
+def dof_fstop(lens_mm, sensor_mm, focus, amount, width=16.0, height=9.0, fit="AUTO"):
+    """The f-stop that blurs what is half as far as ``focus`` (metres) by ``amount`` × :data:`DOF_SHARE` of the picture's width, as a
+    radius: the circle of confusion there is f² / (N (S - f)) on the sensor, which spans the picture's side that ``fit`` says
+    (``width`` and ``height``, in pixels). Between f/0.1 (Blender's lowest) and f/32."""
+    f, sensor, s = lens_mm / 1000.0, sensor_mm / 1000.0, max(float(focus), 1.5 * lens_mm / 1000.0)
+    side = width if fit == "HORIZONTAL" else height if fit == "VERTICAL" else max(width, height)
+    frac = max(float(amount), 0.01) * DOF_SHARE * width / max(side, 1.0)           # the blur's radius, as a share of the sensor
+    n = f * f / ((s - f) * sensor * 2.0 * frac)
+    return max(0.1, min(32.0, n))
+
+
 def set_dof(scene, cam_cfg, amount, focus=0.0):
     """Depth of field: ``amount`` 0..1 (0 = off) from a wide f/32 down to a shallow f/1.4, focused on the
     middle of the view (the distance from the eye to the camera's target)."""
@@ -295,7 +313,8 @@ def set_dof(scene, cam_cfg, amount, focus=0.0):
     if d.use_dof:
         eye, target = Vector(cam_cfg["eye"]), Vector(cam_cfg["target"])
         d.focus_distance = max(0.05, float(focus)) if float(focus or 0.0) > 0.0 else max(0.05, (target - eye).length)
-        d.aperture_fstop = 32.0 * (1.4 / 32.0) ** amount
+        d.aperture_fstop = dof_fstop(cam.data.lens, cam.data.sensor_width, d.focus_distance, amount,
+                                     scene.render.resolution_x, scene.render.resolution_y, cam.data.sensor_fit)
 
 
 def set_panorama(scene, projection, angle_deg=180.0, aspect=3.0):

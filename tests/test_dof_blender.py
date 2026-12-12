@@ -26,4 +26,17 @@ studio["set_dof"](sc, cfg, 1.0)
 ok(sc.camera.data.dof.aperture_fstop < f_half < 32.0, f"more amount, wider aperture (f/{f_half:.1f} → f/{sc.camera.data.dof.aperture_fstop:.1f})")
 studio["set_dof"](sc, dict(cfg, perspective=False), 1.0)
 ok(not sc.camera.data.dof.use_dof, "not for an orthographic view")
+# the same slider, the same blur, whatever the distance in focus (until Blender's widest aperture, f/0.1)
+def blur_share(focus, amount, lens=35.0, sensor=36.0, w=1600, h=900, fit="HORIZONTAL"):
+    n = studio["dof_fstop"](lens, sensor, focus, amount, w, h, fit)
+    f, s = lens / 1000.0, max(focus, 1.5 * lens / 1000.0)
+    coc = f * f / (n * (s - f))                                  # the circle's diameter on the sensor, for what is half as far
+    side = {"HORIZONTAL": w, "VERTICAL": h}.get(fit, max(w, h))
+    return n, coc / 2.0 / (sensor / 1000.0) * side / w           # its radius, as a share of the picture's width
+for focus in (4.0, 10.0):
+    n, share = blur_share(focus, 0.5)
+    ok(abs(share - 0.5 * studio["DOF_SHARE"]) < 1e-6 and 0.1 < n < 32.0, f"depth of field 50 % blurs the same at {focus:g} m (f/{n:.2f}, {share:.4f} of the width)")
+ok(blur_share(10.0, 0.0)[0] > 20.0, "amount 0: nearly closed down")
+ok(studio["dof_fstop"](35.0, 36.0, 200.0, 1.0, 1600, 900, "HORIZONTAL") == 0.1, "a far focus tops out at Blender's widest aperture, f/0.1")
+ok(abs(blur_share(10.0, 0.5, fit="VERTICAL")[1] - 0.5 * studio["DOF_SHARE"]) < 1e-6, "…also for a camera fitted to the picture's height")
 sys.exit(1 if fails else 0)

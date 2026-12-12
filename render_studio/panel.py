@@ -1780,7 +1780,7 @@ class StudioPanel(QWidget):
         self.focus_pick.setChecked(False)
         widgets.set_value(self.sliders["focus"], round(float(d), 1))
         if widgets.value(self.sliders["dof"]) <= 0.0:   # a focal point does nothing without depth of field
-            widgets.set_value(self.sliders["dof"], 0.4)
+            widgets.set_value(self.sliders["dof"], 0.6)
         self._set_status(tr("Focused at {d:.1f} m.", d=float(d)))
 
     def _follow_match_photo(self) -> None:
