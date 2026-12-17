@@ -78,9 +78,7 @@ The job carries them as `studio.pbr = {picture file name: {"normal": abs path, "
 bool, "roughness": …}}` (`render_studio/pbr.py`, no Qt, no Blender); `studio_scene.py` matches
 them to the imported materials by the picture's name.
 
-![Material editor](docs/material_editor.png)
 
-![Materials](docs/materials.png)
 
 ### Grass
 
