@@ -83,7 +83,7 @@ eyes make a layout of your own, which can be saved under a name. The **+** on a 
 </tr>
 </table>
 
-### Lights
+### The lights, side by side
 
 The same view of the sample pavilion with each light, rendered by Render Studio 0.36.0 with Blender 5.3 (Cycles, Medium
 quality, every other setting at its default):
