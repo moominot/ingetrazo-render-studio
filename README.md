@@ -83,6 +83,24 @@ eyes make a layout of your own, which can be saved under a name. The **+** on a 
 </tr>
 </table>
 
+### Lights
+
+The same view of the sample pavilion with each light, rendered by Render Studio 0.36.0 with Blender 5.3 (Cycles, Medium
+quality, every other setting at its default):
+
+<table>
+<tr>
+<td valign="top"><img src="docs/looks/sunny.jpg" width="330" alt="Sunny"><br><b>Sunny</b></td>
+<td valign="top"><img src="docs/looks/cloudy.jpg" width="330" alt="Cloudy"><br><b>Cloudy</b></td>
+<td valign="top"><img src="docs/looks/golden.jpg" width="330" alt="Golden hour"><br><b>Golden hour</b>: the sun lowered to 7°.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/looks/night.jpg" width="330" alt="Night"><br><b>Night</b>: stars and moonlight (this model has no lamps of its own).</td>
+<td valign="top"><img src="docs/looks/hdri.jpg" width="330" alt="360 degree background"><br><b>360° background</b> lighting the scene (Blender's own 1K forest panorama: a 4K one is sharper).</td>
+<td valign="top"><img src="docs/looks/interior.jpg" width="330" alt="Interior"><br><b>Interior</b>: switches to Cycles.</td>
+</tr>
+</table>
+
 Every light shares the same base: automatic exposure (a small pre-render is metered), AgX tone mapping with white
 balance, a ground that melts into the horizon, and materials kept below 80 % white so nothing glows by accident. The
 Interior light switches to Cycles, because EEVEE cannot fill a room lit through a window.
