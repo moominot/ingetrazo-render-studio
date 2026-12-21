@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A hue slider whose groove is a colour scale: at each place of the groove, the colour that the material's main colour
-becomes with the handle there. The handle sits on the colour you get, so the hue is no longer moved blind.
+"""Sliders that change a colour, drawn as a colour scale: at each place of the groove, the colour you get with the handle
+there (a material's main colour turned round the wheel, greyer or more vivid, warmer or cooler…). The handle sits on the
+colour you get, so the colour is no longer moved blind.
 
-``HueSlider`` is a plain ``QSlider`` (the same range, signals and value helpers as the others); only its groove is drawn
-differently. Who uses it says how the hue turns (``turn``: Blender's hue shift for the material editor, the YIQ turn of
-:mod:`render_studio.material_fx` for the retouch of a finished picture) and from what colour (``set_reference``).
+``ColourScaleSlider`` is a plain ``QSlider`` (the same range, signals and value helpers as the others); only its groove is
+drawn differently. Who makes it says what colour each value gives (``colour_of``, in the slider's own units).
+``ReferenceSlider`` changes a reference colour (``set_reference``: the material's or the picture's main colour), and
+``HueSlider`` is the hue's. The panel's own scales are at the end.
 """
 from __future__ import annotations
 
@@ -17,21 +19,47 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider
 
-#: When nothing better is known: a plain red, so the groove reads as the colour wheel.
+#: When nothing better is known: a plain red, so the hue's groove reads as the colour wheel and the saturation's goes
+#: from grey to a clear colour.
 DEFAULT_REFERENCE = (0.85, 0.25, 0.2)
+#: What «warmer» or «cooler» is shown on: a light grey, the colour a white wall takes.
+WHITE_WALL = (0.75, 0.75, 0.75)
 _STOPS = 37                     # one stop every 10° over −180…180°: smooth enough, and cheap
 
 
+def _clip(rgb):
+    return tuple(min(1.0, max(0.0, float(c))) for c in rgb[:3])
+
+
+# -- what each kind of slider does to a colour ---------------------------------------------------------------------------
 def hsv_turn(rgb, degrees: float):
     """``rgb`` (floats 0..1) with its hue shifted by ``degrees``, as Blender's Hue/Saturation node does."""
-    h, s, v = colorsys.rgb_to_hsv(*[min(1.0, max(0.0, float(c))) for c in rgb[:3]])
+    h, s, v = colorsys.rgb_to_hsv(*_clip(rgb))
     return colorsys.hsv_to_rgb((h + degrees / 360.0) % 1.0, s, v)
 
 
+def hsv_saturate(rgb, factor: float):
+    """``rgb`` with its saturation times ``factor``, as Blender's Hue/Saturation node does."""
+    h, s, v = colorsys.rgb_to_hsv(*_clip(rgb))
+    return colorsys.hsv_to_rgb(h, min(1.0, s * max(0.0, factor)), v)
+
+
+def white_point(kelvin: float, base: float = 5500.0):
+    """What a white wall lit at ``base`` kelvin looks like when the picture's white balance is ``kelvin``: higher is warmer
+    (the picture takes ``kelvin`` for white, so a light bluer than that reads as white and daylight turns orange)."""
+    from .lights import kelvin_to_rgb
+    a, b = kelvin_to_rgb(base), kelvin_to_rgb(kelvin)
+    rgb = [x / max(y, 1e-3) for x, y in zip(a, b)]
+    top = max(rgb)
+    return tuple(WHITE_WALL[0] * c / top for c in rgb)
+
+
+# -- reading a picture's main colour -------------------------------------------------------------------------------------
 def main_colour(pixels) -> tuple[float, float, float] | None:
-    """The colour that stands for ``pixels`` (any array of 8-bit RGB, …×3): the mean of its most colourful quarter, so a
-    brick wall with grey joints reads as brick, not as a muddy mean. ``None`` when there are no pixels."""
-    a = np.asarray(pixels).reshape(-1, 3)[:, :3]
+    """The colour that stands for ``pixels`` (an array of 8-bit RGB or RGBA, …×3 or …×4): the mean of its most colourful
+    quarter, so a brick wall with grey joints reads as brick, not as a muddy mean. ``None`` when there are no pixels."""
+    a = np.asarray(pixels)
+    a = a.reshape(-1, a.shape[-1])[:, :3]
     if a.size == 0:
         return None
     if len(a) > 20000:                                   # a big material: a sample is as good
@@ -63,27 +91,35 @@ def _main_colour_of_file(path, _stamp, size):
     return main_colour(raw.reshape(h, w, 3))
 
 
-class HueSlider(QSlider):
-    """A horizontal slider over a hue turn in degrees, drawn as a colour scale. ``degrees(v)`` says how many degrees the
-    slider's raw value ``v`` means (by default the value itself, for a −180…180 slider)."""
+# -- the sliders ---------------------------------------------------------------------------------------------------------
+class ColourScaleSlider(QSlider):
+    """A horizontal slider whose groove is a colour scale: ``colour_of(units)`` gives the colour (floats 0..1) at a value in
+    the slider's own units. ``units(raw)`` turns the slider's raw value into them: by default the ``lo``/``hi`` properties
+    of :func:`widgets.slider` when it has them, else the raw value itself."""
 
-    GROOVE = 8                  # px: the height of the coloured groove
+    GROOVE = 8                  # px: the height of the coloured groove (as the lights' temperature bar)
 
-    def __init__(self, turn=hsv_turn, degrees=None, parent=None):
+    def __init__(self, colour_of=None, units=None, parent=None):
         super().__init__(Qt.Horizontal, parent)
-        self.turn = turn
-        self.degrees = degrees or (lambda v: float(v))
-        self.reference = DEFAULT_REFERENCE
+        self.colour_of = colour_of or (lambda _u: WHITE_WALL)
+        if units is not None:
+            self.units = units
 
-    def set_reference(self, rgb) -> None:
-        """The colour the scale turns (floats 0..1); ``None``: the default red."""
-        self.reference = tuple(float(c) for c in rgb[:3]) if rgb else DEFAULT_REFERENCE
-        self.update()
+    def units(self, raw: int) -> float:
+        lo, hi = self.property("lo"), self.property("hi")
+        if lo is None or hi is None:
+            return float(raw)
+        return float(lo) + (float(hi) - float(lo)) * raw / max(1, self.maximum())
 
     def colour_at(self, raw: int) -> QColor:
-        """The colour the reference becomes with the slider at ``raw``."""
-        r, g, b = (min(1.0, max(0.0, float(c))) for c in self.turn(self.reference, self.degrees(raw))[:3])
-        return QColor.fromRgbF(r, g, b)
+        """The colour with the slider at ``raw``."""
+        return QColor.fromRgbF(*_clip(self.colour_of(self.units(raw))))
+
+    def twin(self) -> "ColourScaleSlider":
+        """Another slider with the same scale (the Expert page's mirror of this one)."""
+        other = ColourScaleSlider(lambda u: self.colour_of(u), lambda raw: self.units(raw))
+        other.setRange(self.minimum(), self.maximum())
+        return other
 
     def _span(self, opt) -> tuple[float, float]:
         """Where the handle's middle is at the lowest and at the highest value."""
@@ -117,3 +153,51 @@ class HueSlider(QSlider):
         p = QPainter(self)
         self.style().drawComplexControl(QStyle.CC_Slider, opt, p, self)
         p.end()
+
+
+class ReferenceSlider(ColourScaleSlider):
+    """A colour scale over what a reference colour becomes: ``change(reference, units)`` (``hsv_turn``, ``hsv_saturate``…).
+    The reference is the material's or the picture's main colour (``set_reference``)."""
+
+    def __init__(self, change, units=None, default=DEFAULT_REFERENCE, parent=None):
+        super().__init__(lambda u: self.change(self.reference, u), units, parent)
+        self.change, self.default = change, default
+        self.reference = default
+
+    def set_reference(self, rgb) -> None:
+        """The colour the scale changes (floats 0..1); ``None``: the default one."""
+        self.reference = tuple(float(c) for c in rgb[:3]) if rgb else self.default
+        self.update()
+
+
+class HueSlider(ReferenceSlider):
+    """The hue's slider: the reference colour turned round the wheel (``turn``: Blender's hue shift by default)."""
+
+    def __init__(self, turn=hsv_turn, units=None, parent=None):
+        super().__init__(turn, units, parent=parent)
+
+    @property
+    def turn(self):
+        return self.change
+
+
+# -- the scales of the panel's own settings ------------------------------------------------------------------------------
+def panel_scale(key: str):
+    """The colour scale of one of the panel's settings (a ``presets.SLIDERS`` name or a ``params`` key), or ``None`` when
+    it doesn't change colours. Indicative: the picture is made by Blender, so it is shown on a white wall or a plain red.
+    The white balance's directions were checked in Blender 5.3: a higher temperature warms, a higher tint is magenta."""
+    if key == "saturation":                              # the picture's saturation: ×0 grey … ×1.6
+        return lambda u: hsv_saturate(DEFAULT_REFERENCE, u)
+    if key == "warmth":                                  # adds 1500 K a step to the white balance (panel.apply_fine_light)
+        return lambda u: white_point(5500.0 + 1500.0 * u)
+    if key == "image.kelvin":                            # the white balance itself: higher is warmer
+        return lambda u: white_point(u)
+    if key == "image.tint":                              # Blender's white-balance tint, on top of its own 10
+        return lambda u: _clip(tuple(c * (1 + k * 0.004 * u) for c, k in zip(WHITE_WALL, (1, -1, 1))))
+    return None
+
+
+def scale_slider(key: str):
+    """A ``ColourScaleSlider`` for ``key`` when it changes colours (see ``panel_scale``), else ``None``."""
+    scale = panel_scale(key)
+    return ColourScaleSlider(scale) if scale else None

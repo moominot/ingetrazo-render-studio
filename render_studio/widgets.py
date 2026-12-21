@@ -370,13 +370,13 @@ class NumberSlider(QWidget):
     """A slider over a range of numbers with its value beside it (``fmt``): ``value()``, ``setValue()``, ``valueChanged``."""
     valueChanged = Signal(float)
 
-    def __init__(self, lo: float, hi: float, step: float, fmt: str = "{:.1f}", parent=None, special: str = ""):
+    def __init__(self, lo: float, hi: float, step: float, fmt: str = "{:.1f}", parent=None, special: str = "", make=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QSlider
         self._lo, self._step, self._fmt, self._special = float(lo), float(step), fmt, special
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = make() if make else QSlider(Qt.Horizontal)      # ``make``: a ``ColourScaleSlider``, say
         self.slider.setRange(0, int(round((hi - lo) / step)))
         self.slider.valueChanged.connect(self._moved)
         self.label = QLabel("")

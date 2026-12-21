@@ -134,7 +134,10 @@ ok(abs(value(w.mat_sl["exposure"]) - 1.5) < 0.05, "going back to the first shows
 hs = w.mat_sl["hue"]
 from render_studio import colour_scale as CS
 own = CS.main_colour(w.original[w.ids == 2])
-ok(isinstance(hs, CS.HueSlider) and all(abs(a - b) < 1e-6 for a, b in zip(hs.reference, own)),
+ok(all(isinstance(w.mat_sl[k], CS.ReferenceSlider) and w.mat_sl[k].reference == hs.reference for k in ("saturation", "warmth"))
+   and isinstance(w.adj["saturation"], CS.ReferenceSlider) and isinstance(w.adj["warmth"], CS.ReferenceSlider),
+   "saturation and warmth, of the material and of the whole picture, are colour scales too")
+ok(isinstance(hs, CS.ReferenceSlider) and all(abs(a - b) < 1e-6 for a, b in zip(hs.reference, own)),
    "the hue's scale turns the picked material's main colour")
 at0 = hs.colour_at(hs.maximum() // 2)
 want = M_fx.retouched_colour(own, dict(M_fx.NEUTRAL, exposure=value(w.mat_sl["exposure"])))
