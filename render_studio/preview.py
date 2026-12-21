@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QWidget)
 
 from . import labels_above, icons, wheel_guard
-from . import depth_fx, light_fx, material_fx, post
+from . import colour_scale, depth_fx, light_fx, material_fx, post
 from .output import save_name
 from .preview_nav import Navigator, PreviewView
 from .widgets import Card, ChoiceButtons, SliderRow, flat_style, slider, split_button, value, set_value
@@ -505,7 +505,7 @@ class ImageWindow(QWidget):
         form.addLayout(row)
         self.mat_sl, self.mat_rows = {}, {}
         for key, label, lo, hi, fmt, hint in material_fx.CONTROLS:
-            s_ = slider(lo, hi, material_fx.NEUTRAL[key])
+            s_ = slider(lo, hi, material_fx.NEUTRAL[key], make=self._hue_slider if key == "hue" else None)
             s_.valueChanged.connect(self._material_slider)
             r_ = SliderRow(s_, fmt, hint)
             self.mat_sl[key], self.mat_rows[key] = s_, r_
@@ -519,6 +519,16 @@ class ImageWindow(QWidget):
             s_.setEnabled(False)
         self.mat_box.setVisible(False)
         parent_layout.addWidget(self.mat_box)
+
+    def _hue_slider(self):
+        """The material's hue as a colour scale: what the material's main colour becomes at each place, with the other retouches
+        of the card too (they are read when it is drawn)."""
+        def turn(rgb, degrees):
+            vals = {k: value(s_) for k, s_ in self.mat_sl.items() if k != "hue"}
+            return material_fx.retouched_colour(rgb, {**material_fx.NEUTRAL, **vals, "hue": degrees})
+        hs = colour_scale.HueSlider(turn=turn)
+        hs.degrees = lambda raw: float(hs.property("lo")) + (float(hs.property("hi")) - float(hs.property("lo"))) * raw / hs.maximum()
+        return hs
 
     def _material_picked(self, fx: float, fy: float) -> None:
         if not self.mat_pick.isChecked():
@@ -544,8 +554,13 @@ class ImageWindow(QWidget):
             s_.blockSignals(False)
             s_.setEnabled(bool(n))
             self.mat_rows[key].setEnabled(bool(n))
+        own = None
+        if n and self.original is not None and self.ids is not None and self.ids.shape == self.original.shape[:2]:
+            own = colour_scale.main_colour(self.original[self.ids == n])
+        self.mat_sl["hue"].set_reference(own)
 
     def _material_slider(self, *_a) -> None:
+        self.mat_sl["hue"].update()                      # its scale shows the other retouches too
         if not self.mat_sel:
             return
         vals = {k: value(s_) for k, s_ in self.mat_sl.items()}

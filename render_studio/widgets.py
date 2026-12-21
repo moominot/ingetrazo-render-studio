@@ -9,8 +9,9 @@ from PySide6.QtWidgets import (QStyle, QStyleOptionToolButton, QStylePainter, QT
                                QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 
-def slider(lo, hi, value, steps=200):
-    s = QSlider(Qt.Horizontal)
+def slider(lo, hi, value, steps=200, make=None):
+    """A slider over ``lo``…``hi`` in ``steps``; ``make`` builds it when it isn't a plain one (``HueSlider``)."""
+    s = make() if make else QSlider(Qt.Horizontal)
     s.setRange(0, steps)
     s.setProperty("lo", lo)
     s.setProperty("hi", hi)

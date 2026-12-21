@@ -15,6 +15,8 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton,
                                QSlider, QToolButton, QVBoxLayout, QWidget)
 
+from .colour_scale import HueSlider
+
 #: key → (label, minimum, maximum, default, tooltip); the slider works in these units.
 SLIDERS = (
     ("hue", "Hue", -180, 180, 0, "Turn every colour of the picture round the colour wheel, in degrees."),
@@ -39,6 +41,7 @@ class ImageAdjust(QWidget):
         self._loading = False
         self.tint = None            # a colour (floats 0-1) or None
         self.flat = None            # the colour that replaces the picture, or None
+        self.own_colour = None      # the main colour of the picture (or the material's colour): what the hue scale turns
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.header = QToolButton()
@@ -57,7 +60,7 @@ class ImageAdjust(QWidget):
         self.form = form
         self.sliders, self.values, self._rows = {}, {}, {}
         for key, label, lo, hi, default, tip in SLIDERS:
-            s = QSlider(Qt.Horizontal)
+            s = HueSlider() if key == "hue" else QSlider(Qt.Horizontal)     # the hue's groove is a colour scale
             s.setRange(lo, hi)
             s.setValue(default)
             s.setToolTip(tip)
@@ -124,6 +127,8 @@ class ImageAdjust(QWidget):
         self._edited()
 
     def _edited(self, *_a):
+        if "hue" in self.sliders and hasattr(self, "flat_check"):
+            self._update_scale()
         if not self._loading:
             self.changed.emit()
 
@@ -159,9 +164,20 @@ class ImageAdjust(QWidget):
         self.flat_check.setChecked(bool(spec.get("flat")))
         _swatch(self.flat_btn, self.flat)
         self._loading = False
+        self._update_scale()
         self.set_has_picture(has_picture)
         if spec:
             self.header.setChecked(True)               # something is set: show it
+
+    def set_reference(self, rgb):
+        """The main colour of the material's picture, or its colour without one (floats 0..1, or None): the hue's
+        scale shows what it becomes. The flat colour, when it replaces the picture, wins."""
+        self.own_colour = list(rgb[:3]) if rgb else None
+        self._update_scale()
+
+    def _update_scale(self):
+        flat = self.flat if self.flat_check.isChecked() and self.flat is not None else None
+        self.sliders["hue"].set_reference(flat or self.own_colour)
 
     def set_has_picture(self, has_picture: bool):
         for key in ("rotation", "flat"):
