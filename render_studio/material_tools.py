@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 from core.group import Group
 from core.history import (Command, CompoundCommand, SetFaceColorCommand, SetFaceMaterialTagCommand,
@@ -630,6 +631,174 @@ def replace_from_file(app, name, path) -> tuple:
                    finish=getattr(src, "finish", None))
     worn = _replace_by(app, name, mat, spec)
     return (new, worn) if worn is not None else (None, 0)
+
+
+# -- duplicates and where a material is used ---------------------------------------------------------------
+_SUFFIX = re.compile(r"(?:\s*\(\d+\)|\s*#\d+|\.\d{3}|[\s_-]+\d+)$")
+
+
+def base_name(name) -> str:
+    """The name without the number a copy gets at its end («Oak (2)», «Oak#1», «Oak.001», «Oak_2», «Oak 2» are
+    all «oak»), in lower case: copies of one material share it."""
+    out = (name or "").strip()
+    while True:
+        cut = _SUFFIX.sub("", out).strip()
+        if cut == out or not cut:
+            return out.casefold()
+        out = cut
+
+
+def _rounded(v):
+    if isinstance(v, float):
+        return round(v, 4)
+    if isinstance(v, (list, tuple)):
+        return [_rounded(x) for x in v]
+    if isinstance(v, dict):
+        return {str(k): _rounded(x) for k, x in v.items()}
+    return v
+
+
+def _recipe(mat, spec) -> str:
+    """Everything that makes the material look the way it does, in the model and in the render: its colour,
+    picture, translucency, finish, the core's render channels and maps, and the Render Studio settings."""
+    own = {k: getattr(mat, k, None) for k in ("color", "texture", "opacity", "finish", "render", "maps")}
+    return json.dumps(_rounded({"own": own, "spec": spec or None}), sort_keys=True, default=str)
+
+
+def duplicate_sets(app) -> list:
+    """The materials of the document that are copies of one another: lists of two or more names, the one that
+    stays first (the shortest name). Copies have the same name but for a number at its end AND the same
+    recipe (:func:`_recipe`), Render Studio settings included: two materials that only share a colour are
+    never copies."""
+    mats = getattr(app.scene, "materials", None) or {}
+    specs = _specs(app)
+    found: dict = {}
+    for name, mat in mats.items():
+        found.setdefault((base_name(name), _recipe(mat, specs.get(name))), []).append(name)
+    out = [sorted(names, key=lambda n: (len(n), n.casefold())) for names in found.values() if len(names) > 1]
+    return sorted(out, key=lambda names: names[0].casefold())
+
+
+def duplicates_of(app, name) -> list:
+    """The copies of the material ``name`` (see :func:`duplicate_sets`), without it."""
+    for names in duplicate_sets(app):
+        if name in names:
+            return [n for n in names if n != name]
+    return []
+
+
+def _merge(app, pairs) -> int:
+    """Restamp each ``(copy, kept)`` of ``pairs``: everything that wears the copy wears the kept material, the
+    copy and its Render Studio settings leave the document. ONE undo step. Returns how many places changed."""
+    from core.history import RestampMaterialCommand
+    from . import materials as M
+    scene = app.scene
+    used = M.used_materials(scene)
+    specs = _specs(app)
+    gone = [c for c, _k in pairs]
+    cmds = [RestampMaterialCommand(c, scene.materials[k]) for c, k in pairs]
+    data = None
+    if any(n in specs for n in gone):
+        data = dict(app.document_data({}) or {})
+        data["materials"] = {k: v for k, v in specs.items() if k not in gone}
+        cls = getattr(studio_data, "StudioDataCommand", None)
+        if cls is not None and hasattr(app, "key"):
+            cmds.insert(0, cls(app.key, data))      # first: the restamps' own bump stays a change of the model
+            data = None
+    vp = app.viewport
+    vp.history.execute(cmds[0] if len(cmds) == 1 else CompoundCommand(cmds))
+    if data is not None:                             # an IngeTrazo without the command: its own step
+        app.set_document_data(data)
+    notify = getattr(vp, "notify_scene_changed", None)
+    if callable(notify):
+        notify()
+    vp.update()
+    return sum(used.get(n, 0) for n in gone)
+
+
+def merge_materials(app, keep, copies=None) -> int | None:
+    """Everything that wears one of the ``copies`` of ``keep`` (all of them when None) wears ``keep`` instead,
+    over the whole model, and the copies leave the document with their Render Studio settings (the same as
+    ``keep``'s, or they would not be copies): one undo step. Only true copies (:func:`duplicate_sets`) are
+    merged. Returns how many places changed, or None when there is nothing to merge."""
+    found = duplicates_of(app, keep)
+    copies = found if copies is None else [n for n in dict.fromkeys(copies) if n in found]
+    if not copies:
+        return None
+    return _merge(app, [(c, keep) for c in copies])
+
+
+def merge_all_duplicates(app) -> tuple:
+    """Every set of copies merged into its first name (see :func:`duplicate_sets`), all in ONE undo step.
+    Returns ``(materials gone, places changed)``; ``(0, 0)`` when there are none."""
+    pairs = [(c, names[0]) for names in duplicate_sets(app) for c in names[1:]]
+    return (len(pairs), _merge(app, pairs)) if pairs else (0, 0)
+
+
+def material_places(scene, name) -> list:
+    """Where the material ``name`` is used, over the whole model: ``[(label, faces, whole, groups)]``, the
+    loose geometry first (label None) and then each object of the model's top level that holds it somewhere
+    (copies of one component, which share their name, together). ``faces``: faces that wear it (a component's
+    faces once, however many copies it has); ``whole``: groups and components painted whole with it;
+    ``groups``: the top-level objects, to select them."""
+    from core.group import iter_placements
+    out = []
+    loose = getattr(scene, "loose_mesh", None)
+    if callable(loose):
+        loose = loose()
+    if loose is None:
+        loose = getattr(scene, "mesh", None)
+    n = sum(1 for f in getattr(loose, "faces", ()) or () if (getattr(f, "attrs", None) or {}).get("mat") == name)
+    if n:
+        out.append((None, n, 0, []))
+    by_label: dict = {}
+    seen_meshes: set = set()
+    for g in getattr(scene, "groups", None) or ():
+        faces = whole = 0
+        for p, _m in iter_placements(g):
+            if _own_paint(p) == name and isinstance(p, Group):
+                whole += 1
+            mesh = getattr(p, "mesh", None)
+            if mesh is not None and id(mesh) not in seen_meshes:
+                seen_meshes.add(id(mesh))
+                faces += sum(1 for f in mesh.faces if (getattr(f, "attrs", None) or {}).get("mat") == name)
+        if faces or whole or _holds(g, name):
+            label = getattr(g, "name", None) or "?"
+            row = by_label.setdefault(label, [label, 0, 0, []])
+            row[1] += faces
+            row[2] += whole
+            row[3].append(g)
+    out.extend(tuple(r) for r in sorted(by_label.values(), key=lambda r: (-(r[1] + r[2]), r[0].casefold())))
+    return out
+
+
+def select_entities(app, picked) -> int:
+    """Replace the selection with ``picked`` (and tell the view). Returns how many."""
+    scene = app.scene
+    if not picked:
+        return 0
+    select = getattr(scene, "select", None)
+    if callable(select):
+        select(picked)
+    else:                                            # an IngeTrazo without Scene.select
+        scene.selection.clear()
+        scene.selection.update(picked)
+    vp = getattr(app, "viewport", None)
+    for call in ("notify_scene_changed", "update"):
+        fn = getattr(vp, call, None)
+        if callable(fn):
+            fn()
+    return len(picked)
+
+
+def loose_wearers(scene, name) -> list:
+    """The loose faces (outside any group) that wear ``name``."""
+    loose = getattr(scene, "loose_mesh", None)
+    if callable(loose):
+        loose = loose()
+    if loose is None:
+        loose = getattr(scene, "mesh", None)
+    return [f for f in getattr(loose, "faces", ()) or () if (getattr(f, "attrs", None) or {}).get("mat") == name]
 
 
 def load_materials(app, path) -> list:
