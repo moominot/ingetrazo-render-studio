@@ -634,12 +634,13 @@ def replace_from_file(app, name, path) -> tuple:
 
 
 # -- duplicates and where a material is used ---------------------------------------------------------------
-_SUFFIX = re.compile(r"(?:\s*\(\d+\)|\s*#\d+|\.\d{3}|[\s_-]+\d+)$")
+_SUFFIX = re.compile(r"(?:\s*\(\d+\)|\s*#\d+|\.\d{3})$")
 
 
 def base_name(name) -> str:
-    """The name without the number a copy gets at its end («Oak (2)», «Oak#1», «Oak.001», «Oak_2», «Oak 2» are
-    all «oak»), in lower case: copies of one material share it."""
+    """The name without the number a copy gets at its end («Oak (2)», «Oak#1», «Oak.001» are all «oak»), in lower
+    case: copies of one material share it. A plain number is part of the name («Concrete 25», «Chair · 3», the
+    parts of one picture that the furniture imports number): those are not copies."""
     out = (name or "").strip()
     while True:
         cut = _SUFFIX.sub("", out).strip()
@@ -687,16 +688,45 @@ def duplicates_of(app, name) -> list:
     return []
 
 
-def _merge(app, pairs) -> int:
-    """Restamp each ``(copy, kept)`` of ``pairs``: everything that wears the copy wears the kept material, the
-    copy and its Render Studio settings leave the document. ONE undo step. Returns how many places changed."""
+def _retag_command(name, keep):
+    """The command that makes everything that wears ``name`` say ``keep`` instead, and takes ``name`` out of the
+    registry. Only the name changes: each face keeps its own picture placement (an imported face's ``uvw``, a
+    picture continued round a curve), which a restamp would replace by the material's plain tiling. ``keep`` is
+    a copy of ``name`` (the same recipe), so nothing changes to the eye. Undo is the restamp's."""
     from core.history import RestampMaterialCommand
+
+    class RetagMaterialCommand(RestampMaterialCommand):
+        def do(self, scene) -> None:
+            if self._old_faces is None:
+                self._old_material = scene.materials.get(self._name)
+                self._old_faces = [(f, {k: f.attrs.get(k) for k in self._KEYS}) for f in self._targets(scene)]
+                self._old_groups = [(g, g.material) for g in self._painted_groups(scene)]
+                self._old_target = scene.materials.get(self._new.name)
+            scene.materials.pop(self._name, None)
+            scene.materials[self._new.name] = self._new
+            for f, _old in self._old_faces:
+                f.attrs["mat"] = self._new.name
+            for g, old in self._old_groups or []:
+                g.material = {**(old or {}), "mat": self._new.name}
+            self._count_meshes(scene)
+            from core import history as H
+            dirty = getattr(H, "_dirty_group_chunks", None)
+            if callable(dirty):
+                dirty(scene)
+            scene.version += 1
+
+    return RetagMaterialCommand(name, keep)
+
+
+def _merge(app, pairs) -> int:
+    """Each ``(copy, kept)`` of ``pairs``: everything that wears the copy wears the kept material, the copy and
+    its Render Studio settings leave the document. ONE undo step. Returns how many places changed."""
     from . import materials as M
     scene = app.scene
     used = M.used_materials(scene)
     specs = _specs(app)
     gone = [c for c, _k in pairs]
-    cmds = [RestampMaterialCommand(c, scene.materials[k]) for c, k in pairs]
+    cmds = [_retag_command(c, scene.materials[k]) for c, k in pairs]
     data = None
     if any(n in specs for n in gone):
         data = dict(app.document_data({}) or {})

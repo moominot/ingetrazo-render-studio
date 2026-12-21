@@ -202,13 +202,13 @@ for n, mat, spec in (("Oak (2)", Material("Oak (2)", color=oak.color), {"type": 
                      ("Oak.001", Material("Oak.001", color=oak.color), None),          # other settings: not a copy
                      ("Walnut", Material("Walnut", color=oak.color), {"type": "generic", "roughness": 0.4}),  # same colour only
                      ("Oak#1", Material("Oak#1", color=(0.5, 0.3, 0.2)), {"type": "generic", "roughness": 0.4}),
-                     ("Steel 2", Material("Steel 2", color=(0.6, 0.6, 0.6)), {"type": "generic", "metallic": 1.0})):
+                     ("Steel#1", Material("Steel#1", color=(0.6, 0.6, 0.6)), {"type": "generic", "metallic": 1.0})):
     scene.materials[n] = mat
     if spec:
         specs[n] = spec
 g2 = square(m, 3); g2.attrs.update(mat="Oak (2)", color=oak.color)
 f4 = square(scene.mesh, 8); f4.attrs.update(mat="Oak.001", color=oak.color)
-ok(MT.duplicate_sets(app) == [["Oak", "Oak (2)"], ["Steel", "Steel 2"]],
+ok(MT.duplicate_sets(app) == [["Oak", "Oak (2)"], ["Steel", "Steel#1"]],
    f"copies: the same name but a number AND the same look and settings ({MT.duplicate_sets(app)})")
 ok(MT.merge_materials(app, "Oak", ["Oak.001"]) is None and MT.merge_materials(app, "Oak", ["Walnut"]) is None,
    "never merged: another setting, or only the same colour")
@@ -240,10 +240,24 @@ finally:
     QMessageBox.question = orig
 steps = len(hist.undo_stack)
 ok(ed.merge_all(ask=False) == (2, 1) and set(scene.materials) >= {"Oak", "Steel", "Oak.001", "Walnut"}
-   and not {"Oak (2)", "Steel 2"} & set(scene.materials), "every copy of the drawing merged")
+   and not {"Oak (2)", "Steel#1"} & set(scene.materials), "every copy of the drawing merged")
 ok(len(hist.undo_stack) == steps + 1 and MT.duplicate_sets(app) == [], "…in one undo step, and none is left")
 hist.undo()
-ok(MT.duplicate_sets(app) == [["Oak", "Oak (2)"], ["Steel", "Steel 2"]], "…and one undo brings them all back")
+ok(MT.duplicate_sets(app) == [["Oak", "Oak (2)"], ["Steel", "Steel#1"]], "…and one undo brings them all back")
+
+# -- a model whose one picture holds several materials (an atlas, as the furniture imports name them) ------
+tex = {"path": "atlas.png", "sw": 1.0, "sh": 1.0}
+for n in ("Chair · 1 beige", "Chair · 2 grey", "Chair · 1 beige (2)", "Chair · 3", "Chair · 4"):
+    scene.materials[n] = Material(n, texture=dict(tex))
+ok(not [names for names in MT.duplicate_sets(app) if "Chair · 2 grey" in names or "Chair · 4" in names],
+   f"the parts of one picture are never copies, though they share it ({MT.duplicate_sets(app)})")
+ok(MT.duplicates_of(app, "Chair · 1 beige") == ["Chair · 1 beige (2)"], "…the same part brought in twice is")
+uvw = [1.0, 0.0, 0.0, 0.25, 0.0, 1.0, 0.0, 0.5]
+fa = square(scene.mesh, 12); fa.attrs.update(mat="Chair · 1 beige (2)", texture={**tex, "uvw": list(uvw)})
+ok(MT.merge_materials(app, "Chair · 1 beige") == 1 and fa.attrs["mat"] == "Chair · 1 beige"
+   and fa.attrs["texture"].get("uvw") == uvw, "merged, the face keeps its own place in the picture")
+hist.undo()
+ok(fa.attrs["mat"] == "Chair · 1 beige (2)" and "Chair · 1 beige (2)" in scene.materials, "…and undo gives it back")
 
 shot = os.environ.get("MENU_SHOT")
 if shot:
