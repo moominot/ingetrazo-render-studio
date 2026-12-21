@@ -259,6 +259,18 @@ ok(MT.merge_materials(app, "Chair · 1 beige") == 1 and fa.attrs["mat"] == "Chai
 hist.undo()
 ok(fa.attrs["mat"] == "Chair · 1 beige (2)" and "Chair · 1 beige (2)" in scene.materials, "…and undo gives it back")
 
+# «Replace with» inside the same picture keeps each face's place in it; another picture takes its own tiling
+fb = square(scene.mesh, 14); fb.attrs.update(mat="Chair · 2 grey", texture={**tex, "uvw": list(uvw)})
+ok(MT.replace_material(app, "Chair · 2 grey", "Chair · 1 beige") == 1 and fb.attrs["mat"] == "Chair · 1 beige"
+   and fb.attrs["texture"].get("uvw") == uvw, "replaced by a part of the same picture: the face keeps its place in it")
+hist.undo()
+ok(fb.attrs["mat"] == "Chair · 2 grey" and fb.attrs["texture"].get("uvw") == uvw, "…undo gives it back")
+scene.materials["Tiles"] = Material("Tiles", texture={"path": "tiles.png", "sw": 0.3, "sh": 0.3})
+ok(MT.replace_material(app, "Chair · 2 grey", "Tiles") == 1 and fb.attrs["texture"] == {"path": "tiles.png", "sw": 0.3, "sh": 0.3},
+   "replaced by another picture: the material's own tiling")
+hist.undo()
+ok(fb.attrs["texture"].get("uvw") == uvw and fb.attrs["texture"]["path"] == "atlas.png", "…and undo gives the old one back")
+
 shot = os.environ.get("MENU_SHOT")
 if shot:
     ed.select("Oak")

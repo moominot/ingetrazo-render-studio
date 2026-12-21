@@ -591,6 +591,27 @@ def read_materials(path) -> list | None:
     return None
 
 
+def _restamp_keeping_place(name, mat):
+    """IngeTrazo's restamp (``name`` → ``mat`` everywhere, one undo step), except that a face whose picture is the
+    same file as ``mat``'s keeps its own texture: its place in the picture (an imported face's ``uvw``, as in a
+    model whose one picture holds all its materials) would otherwise become the material's plain tiling. A face
+    that gets ANOTHER picture takes the material's tiling: the old place belongs to the old picture."""
+    from core.history import RestampMaterialCommand
+
+    class RestampKeepingPlace(RestampMaterialCommand):
+        def do(self, scene) -> None:
+            super().do(scene)
+            new = (self._new.texture or {}).get("path") if isinstance(self._new.texture, dict) else None
+            if not new:
+                return
+            for f, old in self._old_faces or []:
+                tex = old.get("texture")
+                if isinstance(tex, dict) and tex.get("path") == new:
+                    f.attrs["texture"] = dict(tex)
+
+    return RestampKeepingPlace(name, mat)
+
+
 def _replace_by(app, name, mat, spec=None) -> int | None:
     """Every face, group, component and edge that wears ``name`` wears ``mat`` instead (the whole model, nested
     ones included), and ``name`` leaves the document: one undo step, which gives it all back. ``mat`` is a
@@ -602,7 +623,7 @@ def _replace_by(app, name, mat, spec=None) -> int | None:
     if name not in (getattr(scene, "materials", None) or {}) or mat is None or mat.name == name:
         return None
     worn = M.used_materials(scene).get(name, 0)
-    cmds = [RestampMaterialCommand(name, mat)]
+    cmds = [_restamp_keeping_place(name, mat)]
     if spec:
         spec_cmd = _spec_command(app, mat.name, spec)
         if spec_cmd is not None:
