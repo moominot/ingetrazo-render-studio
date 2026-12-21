@@ -97,6 +97,12 @@ ys = px.height() // 2
 left, right = QColor(px.pixel(int(px.width() * 0.04), ys)), QColor(px.pixel(int(px.width() * 0.96), ys))
 ok(left.hue() >= 0 and right.hue() >= 0 and abs(left.hue() - right.hue()) < 40 and left.saturation() > 80,
    f"the groove is drawn in colour, the same at both ends (±180°) ({left.name()} {right.name()})")
+def thickness(sl):
+    sl.resize(220, 24); im = sl.grab().toImage(); x = int(im.width() * 0.85); back = im.pixel(x, 0)
+    rows = [y for y in range(im.height()) if im.pixel(x, y) != back]
+    return rows[-1] - rows[0] + 1 if rows else 0
+plain = ed.image_adj.sliders["brightness"]
+ok(abs(thickness(hs) - thickness(plain)) <= 1, f"the coloured groove is as thick as a plain one ({thickness(hs)} / {thickness(plain)} px)")
 mid = QColor(px.pixel(int(px.width() * 0.3), ys))
 ok(abs(mid.hue() - left.hue()) > 40, f"…and other colours on the way ({mid.name()})")
 sat = ed.image_adj.sliders["saturation"]

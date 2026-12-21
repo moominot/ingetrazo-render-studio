@@ -97,7 +97,8 @@ class ColourScaleSlider(QSlider):
     the slider's own units. ``units(raw)`` turns the slider's raw value into them: by default the ``lo``/``hi`` properties
     of :func:`widgets.slider` when it has them, else the raw value itself."""
 
-    GROOVE = 8                  # px: the height of the coloured groove (as the lights' temperature bar)
+    GROOVE = 5                  # px: the coloured groove's height when the style's own can't be measured
+    _measured: dict = {}        # (style, height, background) → the height of a plain slider's groove
 
     def __init__(self, colour_of=None, units=None, parent=None):
         super().__init__(Qt.Horizontal, parent)
@@ -121,18 +122,46 @@ class ColourScaleSlider(QSlider):
         other.setRange(self.minimum(), self.maximum())
         return other
 
-    def _span(self, opt) -> tuple[float, float]:
-        """Where the handle's middle is at the lowest and at the highest value."""
+    def _span(self, opt) -> tuple[float, float, float, float]:
+        """Where the handle's middle is at the lowest and at the highest value, and where the groove starts and ends."""
         style = self.style()
         groove = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
         handle = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
         half = handle.width() / 2.0
-        return groove.left() + half, groove.left() + groove.width() - half
+        return groove.left() + half, groove.left() + groove.width() - half, groove.left(), groove.left() + groove.width()
+
+    def groove_height(self) -> int:
+        return self.groove_place()[1]
+
+    def groove_place(self) -> tuple[int, int]:
+        """Where the other sliders' groove is (its top row and its height): a plain slider of the same height is drawn once
+        (per style, height and background) and its groove measured, so the coloured ones match whatever style the program has."""
+        bg = self.palette().window().color().name()
+        key = (self.style().name(), self.height(), bg)
+        if key not in self._measured:
+            from PySide6.QtGui import QImage
+            plain = QSlider(Qt.Horizontal)
+            plain.setRange(0, 100)
+            plain.setValue(0)                            # the handle on the left: the right of the groove is bare
+            plain.setStyle(self.style())
+            plain.setPalette(self.palette())
+            plain.resize(120, max(self.height(), plain.sizeHint().height()))
+            img = QImage(plain.size(), QImage.Format_ARGB32)
+            img.fill(self.palette().window().color())
+            plain.render(img)
+            col, back = int(img.width() * 0.8), img.pixel(0, 0)
+            rows = [y for y in range(img.height()) if img.pixel(col, y) != back]
+            thick = (rows[-1] - rows[0] + 1) if rows else 0
+            if 2 <= thick <= 12 and plain.height() == self.height():
+                self._measured[key] = (rows[0], thick)
+            else:
+                self._measured[key] = ((self.height() - self.GROOVE) // 2, self.GROOVE)
+        return self._measured[key]
 
     def paintEvent(self, ev):                    # noqa: N802 - Qt naming
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
-        x0, x1 = self._span(opt)
+        x0, x1, g0, g1 = self._span(opt)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         if not self.isEnabled():
@@ -142,8 +171,8 @@ class ColourScaleSlider(QSlider):
         for i in range(_STOPS):
             t = i / (_STOPS - 1)
             grad.setColorAt(t, self.colour_at(int(round(lo + (hi - lo) * t))))
-        h = self.GROOVE
-        rect = QRectF(x0 - h / 2.0, (self.height() - h) / 2.0, x1 - x0 + h, h)
+        top, h = self.groove_place()
+        rect = QRectF(g0 + 0.5, top + 0.5, g1 - g0 - 1.0, h - 1.0)          # where the plain sliders' groove is, pen included
         p.setPen(QPen(self.palette().mid().color(), 1))
         p.setBrush(grad)
         p.drawRoundedRect(rect, h / 2.0, h / 2.0)
