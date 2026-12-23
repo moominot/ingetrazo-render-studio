@@ -60,6 +60,10 @@ ob = field("a", 5.0)
 n = ns["build_grass"](SPECS, solid=True)
 loose, co = shown(ob)
 ok(len(loose) > 0.8 * n and len(co) == 4, f"grown as loose tufts ({len(loose)} of about {n})")
+face = next(n for n in bpy.data.materials["Lawn"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs
+blade = next(n for n in bpy.data.materials["studio lawn Lawn"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs
+ok(face["Specular IOR Level"].default_value == 0 and face["Roughness"].default_value == 1, "the face under the blades does not shine")
+ok(blade["Specular IOR Level"].default_value > 0.3, "...and the blades keep their shine")
 ok(not ns["wears_solid_lawn"](scene), "...so the scene is measured without loading a mesh")
 ns["lawn_as"](True)
 left, co = shown(ob)

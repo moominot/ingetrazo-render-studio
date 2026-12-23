@@ -1053,6 +1053,9 @@ def make_ground(scene, ground, st):
             wears = bool(src)
             if src and st.get("grass", True) and (_spec_for(src, st.get("materials") or {}) or {}).get("type") == "grass":
                 ground_grass(scene, src, st)
+                own = bpy.data.materials.get("IngeTrazo ground")
+                if own is not None and own.node_tree:
+                    _matt_under_grass(own)             # (beyond the blades too: the lawn would end in a shiny ring)
         except Exception as exc:               # never lose the render over it
             say("ground material failed", exc)
     if st.get("ground_roughness") is not None and not wears:       # a material has its own roughness
@@ -2587,6 +2590,21 @@ def _grass_material(mat, uv_name, solid=False):
     return gm
 
 
+def _matt_under_grass(mat):
+    """The face the blades stand on no longer shines: seen low over the lawn it mirrored the sun and the sky between them, in light
+    grains. (Earth and stems do not; the blades keep their own shine.)"""
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None:
+        return
+    for names, value in ((("Roughness",), 1.0), (("Specular IOR Level", "Specular"), 0.0), (("Metallic",), 0.0),
+                         (("Coat Weight", "Clearcoat"), 0.0), (("Sheen Weight", "Sheen"), 0.0)):
+        sock = next((bsdf.inputs[n] for n in names if n in bsdf.inputs), None)
+        if sock is not None:
+            for link in list(sock.links):              # (a map of its own, or the texture set's)
+                mat.node_tree.links.remove(link)
+            sock.default_value = value
+
+
 def _grass_area(obj, mat_indices):
     """World-space area of ``obj``'s faces wearing those material slots (m²)."""
     mw = obj.matrix_world
@@ -2818,6 +2836,8 @@ def build_grass(specs, factor=1.0, only=None, solid=False):
             one["rs_solid"], one["rs_other"], loose["rs_other"] = True, loose.name, one.name
             loose["rs_tufts"] = one["rs_tufts"] = int(sum(d * thin * area for ob, _m, d, area in plan if ob is obj))
             loose.use_fake_user = one.use_fake_user = True     # (each is kept while the other one is in use)
+    for name in {mat.name for _o, mat, _d, _a in plan}:
+        _matt_under_grass(bpy.data.materials[name])
     count = int(total * thin)
     say("grass", ", ".join(f"{m} {h * 100:.0f} cm {dens.get(m) or grass_density(h):.0f}/m2"
                            for m, h in kinds.items()),

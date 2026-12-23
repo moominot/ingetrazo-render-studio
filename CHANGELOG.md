@@ -7,6 +7,8 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 - **Grass in the live preview:** moving the view over a lawn is several times faster with EEVEE, and over the generated ground's grass with Cycles
   too (600 000 tufts of the model: 557 to 128 ms a picture on an RTX 5070 Ti), and it no longer waits for the draft. The lawn is loaded once as one mesh, as the model's was already in Cycles, when it
   fits in the graphics card. The final render is not changed.
+- **Lawns no longer glitter:** seen from low down, the ground between the blades mirrored the sun in light grains, with both engines. It is matt now; the
+  blades keep their shine.
 - **Shadows missing with EEVEE on big models:** the shadows that did not fit in the memory Blender keeps for them were not drawn, all of them at
   times. It now has more, in the preview and in the render, when the graphics card has it to spare (NVIDIA cards, which say how much is free).
 - **Glass opaque from one side in the model:** a face can keep its own copy of the material on its back (imported models do), and **Transparency** did
