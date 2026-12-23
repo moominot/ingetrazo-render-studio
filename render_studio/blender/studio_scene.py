@@ -2704,7 +2704,7 @@ def free_gpu_memory():
 
 def solid_lawn(tufts):
     """Whether the live view makes its lawn one mesh. As loose tufts Blender goes through every one of them for each picture
-    (Cycles 2 s and EEVEE 0.8 s for 600 000, whatever the picture's size); as a mesh it is loaded once and a picture takes
+    (Cycles 2 s and EEVEE half a second for 600 000, whatever the picture's size); as a mesh it is loaded once and a picture takes
     hundredths of a second (EEVEE: a tenth). It takes memory of the graphics card, so only when there is room for it and for
     the scene's other lawns (the model's and the ground's are grown apart, before any is loaded)."""
     others = sum(mod.node_group.get("rs_tufts", 0) for ob in bpy.context.scene.objects for mod in ob.modifiers
