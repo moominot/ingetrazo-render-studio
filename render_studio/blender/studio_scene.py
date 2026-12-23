@@ -2592,11 +2592,12 @@ def _grass_material(mat, uv_name, solid=False):
 
 def _matt_under_grass(mat):
     """The face the blades stand on no longer shines: seen low over the lawn it mirrored the sun and the sky between them, in light
-    grains. (Earth and stems do not; the blades keep their own shine.)"""
+    grains. Fully rough and of ordinary specular: with none, a lawn seen from above came out dark and too green. (The blades keep
+    their own shine.)"""
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
         return
-    for names, value in ((("Roughness",), 1.0), (("Specular IOR Level", "Specular"), 0.0), (("Metallic",), 0.0),
+    for names, value in ((("Roughness",), 1.0), (("Specular IOR Level", "Specular"), 0.5), (("Metallic",), 0.0),
                          (("Coat Weight", "Clearcoat"), 0.0), (("Sheen Weight", "Sheen"), 0.0)):
         sock = next((bsdf.inputs[n] for n in names if n in bsdf.inputs), None)
         if sock is not None:
