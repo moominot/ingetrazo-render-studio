@@ -4,6 +4,9 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **Double-sided glass:** a tick for the *Glass* type. A pane drawn as a single face was not the same from its two sides with Cycles: from behind, what
+  is on the other side came out shrunk and, looking sideways, the pane was a mirror. Ticked, both sides are the same and nothing is bent. It is off until
+  you tick it, so your drawings render the same; it needs Blender 5.2 or later. Not for glass drawn with its thickness.
 - **Choosing a material from the preview:** the material editor's eyedropper (**Pick**) also works with a click on the preview's picture, live or
   finished. A right click on the picture has **Edit the material**, which opens the editor with that one chosen.
 - **Sliders of the materials and the lights windows:** a change is sent once the slider is let go, not while it moves: only its number follows the

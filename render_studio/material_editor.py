@@ -788,6 +788,13 @@ class MaterialEditor(QDialog):
         self.transparency_value = self.values["transparency"]
         self._map_row("opacity", block)
         optional("translucency", through)
+        self.double_sided = QCheckBox("Double-sided")
+        self.double_sided.setToolTip("For panes drawn as a single face: the same from both sides, without bending what is "
+                                     "behind. Not for glass drawn with its thickness, or solid (bottles, glass blocks). "
+                                     "It is for Cycles (the Interior look) and needs Blender 5.2 or later; in EEVEE both sides are "
+                                     "already alike.")
+        self.double_sided.toggled.connect(self._changed)
+        self._rows["double_sided"] = self._block("double_sided", "", self.double_sided, into=through)
         optional("glass_translucency", through)
         self._map_row("ao", self._block("map:ao", "Ambient occlusion", into=colour))
         optional("ao_strength", colour)
@@ -1995,11 +2002,13 @@ class MaterialEditor(QDialog):
         self.lock_box.setVisible(self._locked)
         if self._locked:
             for w in (self.preset, self.kind, self.water_body, self.reset_btn, self.map_size, self.image_adj, self.untile,
+                      self.double_sided,
                       *self.sliders.values(), *self.maps.values(), *self.map_toggles.values(),
                       *(self.blocks[k].reset for k in MV.OPTIONAL)):
                 w.setEnabled(False)
         else:
             for w in (self.preset, self.kind, self.water_body, self.reset_btn, self.map_size, self.image_adj, self.untile,
+                      self.double_sided,
                       *self.sliders.values(), *self.maps.values(), *self.map_toggles.values(),
                       *(self.blocks[k].reset for k in MV.OPTIONAL)):
                 w.setEnabled(True)
@@ -2031,6 +2040,7 @@ class MaterialEditor(QDialog):
         self.del_btn.setToolTip(tr("Take this material out of the drawing.") if unused else
                                 tr("Take this material out of the drawing. Only one that nothing is painted with."))
         for w in (self.preset, self.kind, self.water_body, self.reset_btn, self.map_size, self.image_adj, self.untile,
+                      self.double_sided,
                   *self.sliders.values(), *self.maps.values()):
             w.setEnabled(enabled)
         self.title.setText(name or tr("No material is used in the model."))
@@ -2079,6 +2089,7 @@ class MaterialEditor(QDialog):
         self.image_adj.set_reference(colour_scale.main_colour_of_file(picture) if picture else
                                      (getattr(mat, "color", None) if mat is not None else None))
         self.untile.setChecked(bool(spec.get("untile")))
+        self.double_sided.setChecked(bool(spec.get("double_sided")))
         if spec.get("image"):
             self.cards["image"][0].set_open(True)
         size = next((m.get("size") for m in maps.values() if m and m.get("size")), 1.0)
@@ -2308,6 +2319,8 @@ class MaterialEditor(QDialog):
             spec["grass_density"] = round(self._get("grass_density"), 1)
         if spec["type"] == "glass":
             spec["transparency"] = self._get("transparency")
+            if self.double_sided.isChecked():
+                spec["double_sided"] = True
         maps = {}
         for key, row in self.maps.items():
             if f"map:{key}" not in kind_maps:      # another type's map: the render ignores it
