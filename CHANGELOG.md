@@ -4,6 +4,9 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **Glass opaque from one side in the model:** a face can keep its own copy of the material on its back (imported models do), and **Transparency** did
+  not reach it: the glass was clear from one side and nearly opaque from the other. It changes both now, and so does ticking **Double-sided**, which
+  leaves alone a back painted with another material.
 - **Double-sided glass:** a tick for the *Glass* type. A pane drawn as a single face was not the same from its two sides with Cycles: from behind, what
   is on the other side came out shrunk and, looking sideways, the pane was a mirror. Ticked, both sides are the same and nothing is bent. A material you
   make a glass from now on has it ticked; the glass you have does not, so your drawings render the same. It needs Blender 5.2 or later. Not for glass drawn with its thickness.

@@ -791,8 +791,8 @@ class MaterialEditor(QDialog):
         self.double_sided = QCheckBox("Double-sided")
         self.double_sided.setToolTip("For panes drawn as a single face: the same from both sides, without bending what is "
                                      "behind. Not for glass drawn with its thickness, or solid (bottles, glass blocks). "
-                                     "It is for Cycles (the Interior look) and needs Blender 5.2 or later; in EEVEE both sides are "
-                                     "already alike.")
+                                     "In the model, the back of its faces takes what the front has. In the render it is for Cycles "
+                                     "(the Interior look) and needs Blender 5.2 or later; in EEVEE both sides are already alike.")
         self.double_sided.toggled.connect(self._changed)
         self._rows["double_sided"] = self._block("double_sided", "", self.double_sided, into=through)
         optional("glass_translucency", through)
@@ -1021,7 +1021,7 @@ class MaterialEditor(QDialog):
         data = self.app.document_data({}) or {}
         return dict(data.get("materials") or {})
 
-    def _store(self, name, spec):
+    def _store(self, name, spec, more=()):
         data = self.app.document_data({}) or {}
         mats = dict(data.get("materials") or {})
         if spec is None:
@@ -1029,7 +1029,7 @@ class MaterialEditor(QDialog):
         else:
             mats[name] = spec
         data["materials"] = mats
-        studio_data.write(self.app, data)
+        studio_data.write(self.app, data, more)
 
     def texture_set(self, name):
         """The companion maps of the material's picture (pbr.find_maps), or None;
@@ -2381,9 +2381,15 @@ class MaterialEditor(QDialog):
         self._pending = None
         specs = self.specs()
         if specs.get(name) != spec:            # (the transparency of most types is the model's alone)
+            more = ()
+            if spec.get("double_sided") and not (specs.get(name) or {}).get("double_sided"):
+                same, others = opacity_mod.same_on_the_back(self.app.scene, name)      # in the model too, in one undo step
+                more = (same,) if same is not None else ()
+                if others:
+                    self.hint.setText(tr("{n} faces have another material on their back: it stays as it is.", n=others))
             specs[name] = spec
             self._shown_specs = _signature(specs)      # what the window shows already: it is not filled in again
-            self._store(name, spec)
+            self._store(name, spec, more)
         self._mark(name, True)
         self._request_sample()
 
