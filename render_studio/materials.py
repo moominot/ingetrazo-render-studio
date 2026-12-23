@@ -246,7 +246,8 @@ _DETECT = (
               r"oc[eé]an|estanque"),
     ("glass", r"vidr|vidre|glass|glas(?![a-z])|cristal|crystal|verre|vetro|vitral|vitrall|mampara|window[_ ]?pane"),
     ("meadow", r"(?:herba|hierba|erba|grass|gras)[_ ]*(?:alt|tall|long|high|hoch)|"
-               r"(?:tall|long|high)[_ ]*grass|prat(?![a-z])|prado|prato(?![a-z])|meadow|wiese|pasto"),
+               r"(?:tall|long|high)[_ ]*grass|prat(?![a-z])|prado|prato(?![a-z])|meadow|wiese|"
+               r"pastos?(?![a-záéíóúàèòïüñç])"),
     ("lawn", r"gespa|c[eé]sped|grass|lawn|herb(?:a|es)(?![a-z])|hierbas?(?![a-z])|erba(?![a-z])|rasen|"
              r"gras(?![a-z])|gazon|pelouse|relva|grama|turf"),
     # Foliage: collective and plural words only. «Fulla», «hoja» and «leaf» alone are also a door's or a
