@@ -2702,6 +2702,26 @@ def free_gpu_memory():
         return None
 
 
+#: The memory EEVEE keeps for the shadows (its «Shadow pool», MB; Blender's own is 512): the shadows of a big model that do not fit
+#: in it are not drawn. (free memory the graphics card needs for it, size), the biggest that fits; a card that does not say how
+#: much it has keeps Blender's. Measured: 0.5 GB more for each 512.
+SHADOW_POOLS = ((8 * 1024 ** 3, "2048"), (4 * 1024 ** 3, "1024"))
+
+
+def shadow_room(scene):
+    """Gives EEVEE's shadows more memory when the graphics card has it to spare. Chosen once: in the live view the card's free memory
+    already counts what this scene took."""
+    if "shadow_pool" not in _DRAW:
+        free = free_gpu_memory() or 0
+        _DRAW["shadow_pool"] = next((size for need, size in SHADOW_POOLS if free >= need), None)
+        say("shadow pool", _DRAW["shadow_pool"] or "Blender's own")
+    if _DRAW["shadow_pool"] and hasattr(scene.eevee, "shadow_pool_size"):
+        try:
+            scene.eevee.shadow_pool_size = _DRAW["shadow_pool"]
+        except (TypeError, ValueError):               # (a Blender without that size)
+            pass
+
+
 def solid_lawn(tufts):
     """Whether the live view makes its lawn one mesh. As loose tufts Blender goes through every one of them for each picture
     (Cycles 2 s and EEVEE half a second for 600 000, whatever the picture's size); as a mesh it is loaded once and a picture takes
@@ -5265,6 +5285,7 @@ def build(job):
                     setattr(owner, attr, value)
                 except (TypeError, ValueError):
                     pass
+        shadow_room(scene)
     _STATE["final_settings"] = None
     if st.get("live") and job.get("engine") != "cycles":
         ev = scene.eevee
