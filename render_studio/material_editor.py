@@ -2135,7 +2135,8 @@ class MaterialEditor(QDialog):
 
     def _kind_changed(self, *_a):
         """Choosing Water gives it waves to start with (Relief 0 would be a flat mirror),
-        and Water or Glass a transparency to start with (opaque would hide the point)."""
+        and Water or Glass a transparency to start with (opaque would hide the point). A new
+        glass is double-sided: panes are mostly drawn as one face. Those there were keep what they have."""
         kind = self.kind.currentData()
         prev, self._prev_kind = getattr(self, "_prev_kind", None), kind
         if (not self._loading and prev in M.DEFAULT_TRANSPARENCY and kind not in M.DEFAULT_TRANSPARENCY
@@ -2156,6 +2157,8 @@ class MaterialEditor(QDialog):
             self._loading = False
             self._opacity_timer.start()
         was, self._loading = self._loading, True
+        if not was and kind == "glass" and prev != "glass":
+            self.double_sided.setChecked(True)
         for key in MV.OPTIONAL:                      # an automatic one rests where this type has it
             if key not in self._extra and key in self.sliders:
                 self._set_slider(key, self._optional_rest(key, kind))
@@ -2276,6 +2279,8 @@ class MaterialEditor(QDialog):
             return
         spec = M.PRESETS[key][1]
         self._loading = True
+        if spec.get("type") == "glass" and self.kind.currentData() != "glass":
+            self.double_sided.setChecked(True)         # (a new glass, as in _kind_changed)
         self.kind.setCurrentIndex(max(0, self.kind.findData(spec.get("type", "generic"))))
         for k, *_r in _FIELDS:
             self._set_slider(k, spec.get(k, M.DEFAULT.get(k, 0.0)))
