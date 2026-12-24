@@ -27,7 +27,7 @@ format is a public contract; ``version`` goes up if it ever changes::
         "style": {"mode": "none", "width": 0, "color": [r, g, b], "material": "", "model_color": [r, g, b], "lux_max": 0,
                   "noise": 0.5, "extend": 0.4, "wetness": 0.5, "paper": 0.5, "edges": 0.4},
                                          # none | white | model | light | sketch | watercolour, see style()
-        "skyline": {"type": "", "height": 4.0, "distance": 0.0, "seed": 1, "color": null},
+        "skyline": {"type": "", "height": 4.0, "distance": 0.0, "seed": 1, "color": null, "turn": 0.0},
                                          # distant mountains, hills, forest or city that hide the line between ground and sky
         "ground_material": null,         # or {"name": "<model material>", "tile": metres (0 = the picture's own size)}
         "sliders": {                     # the panel's sliders
@@ -159,8 +159,8 @@ def style(raw) -> dict:
 
 def skyline(raw) -> dict:
     """The distant skyline (mountains, hills, forest, city), cleaned: ``type`` ("" = none), the angle the tallest peaks
-    reach above the horizon (°), the distance of its farthest layer (m, 0 = from the ground), a seed for its shape and a
-    colour of its own (None: the type's)."""
+    reach above the horizon (°), the distance of its farthest layer (m, 0 = from the ground), a seed for its shape, a
+    colour of its own (None: the type's) and, of a realistic one, how much it is turned (°)."""
     d = dict(presets.SKYLINE_DEFAULT)
     if not isinstance(raw, dict):
         return d
@@ -168,6 +168,7 @@ def skyline(raw) -> dict:
     d["height"] = _num(raw.get("height"), 0.5, 20.0, 4.0)
     d["distance"] = _num(raw.get("distance"), 0.0, 20000.0, 0.0)
     d["seed"] = int(_num(raw.get("seed"), 0, 9999, 1))
+    d["turn"] = _num(raw.get("turn"), 0.0, 360.0, 0.0)
     c = raw.get("color")
     try:
         c = [max(0.0, min(1.0, float(x))) for x in c][:3]

@@ -122,7 +122,9 @@ Night look, or any day look when the sun has set at the site's place, date and h
 hide the line where the generated ground meets the sky. They stand in layers round the scene (the nearest clear, the farthest paler, melting into the sky's
 horizon colour), cast no shadow and are dark at night. <b>Peak height</b> is the angle the tallest peaks reach above the horizon. Then the
 <b>Distance</b> of the farthest layer (Automatic: the ground's edge), the <b>Shape</b> (another number, another outline) and a <b>Colour</b> of your own. It needs
-the generated ground.</td></tr>
+the generated ground. The <b>realistic</b> mountains and forest are pictures all round with no sky of their own: the sky and the clouds are the
+render's, and its sun and sky light them, at any hour. They have a <b>Rotation</b>, to choose which part is behind the model, instead of a distance, a
+shape and a colour. The mountains cast no shadow on one another.</td></tr>
 <tr><td valign='top'><b>Style</b></td><td>How the picture is drawn; every style can have <b>outlines</b> (their thickness in pixels, 0 = none, and their colour).
 <b>None</b>: as it is. <b>White</b>: every material white. <b>Model</b>: a maquette, every object wearing one material (a colour, or a material of the
 drawing). <b>Light</b>: the picture shows the <b>lux</b> each surface receives, in false colour with a scale drawn at the right (round numbers chosen
@@ -295,6 +297,8 @@ the drawing keeps where the file is).</p>
 <tr><td valign='top'><b>Lights the scene</b></td><td><b>On</b>: the image lights the model and its sun casts the shadows;
 the look's sky and sun are replaced (its exposure and finish stay). <b>Off</b>: the look lights the model and the image
 is only what the camera sees behind it.</td></tr>
+<tr><td valign='top'><b>A sky cut out</b></td><td>A <b>PNG</b> whose sky is transparent shows the look's own sky and clouds there. The look
+lights the model and the picture too, so it follows the hour; the picture never lights the scene.</td></tr>
 <tr><td valign='top'><b>Rotation</b></td><td>Turns the image about the vertical, 0 to 360°: use it to put the sun or a
 view where you want it.</td></tr>
 <tr><td valign='top'><b>Brightness</b></td><td>The image's brightness in stops (-3 to +3), against the lamps and the look's

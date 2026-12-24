@@ -252,7 +252,7 @@ ok(panel.skyline_type.itemData(0) == "" and [panel.skyline_type.itemData(i) for 
 panel.ground.setChecked(True)
 ok(not panel.skyline_height.isEnabled(), "with no skyline chosen its height is off")
 panel.skyline_type.setCurrentIndex(panel.skyline_type.findData("mountains")); panel.skyline_height.setValue(6.5); panel.skyline_seed.setValue(7)
-ok(panel.skyline_height.isEnabled() and panel.skyline_settings() == {"type": "mountains", "height": 6.5, "distance": 0.0, "seed": 7, "color": None}, f"choosing one: {panel.skyline_settings()}")
+ok(panel.skyline_height.isEnabled() and panel.skyline_settings() == {"type": "mountains", "height": 6.5, "distance": 0.0, "seed": 7, "color": None, "turn": 0.0}, f"choosing one: {panel.skyline_settings()}")
 panel.skyline_distance.setValue(800)
 blk = P.write_studio_job.__defaults__ and None
 st3 = panel.settings_dict()
@@ -262,7 +262,7 @@ ok(panel.skyline_type.currentData() == "city" and panel.skyline_height.value() =
 panel.ground.setChecked(False)
 ok(not panel.skyline_type.isEnabled() and panel.skyline_note.text(), "with no generated ground the skyline is off and says why")
 panel.ground.setChecked(True)
-ok(SS.skyline({"type": "volcano", "height": 99, "seed": -4, "color": "red"}) == {"type": "", "height": 20.0, "distance": 0.0, "seed": 0, "color": None}, "junk in the skyline is cleaned")
+ok(SS.skyline({"type": "volcano", "height": 99, "seed": -4, "color": "red"}) == {"type": "", "height": 20.0, "distance": 0.0, "seed": 0, "color": None, "turn": 0.0}, "junk in the skyline is cleaned")
 
 # ---- the style: the surface, the outline and the finish, each on its own -------------------------------------------------------------------
 g = panel.style_groups

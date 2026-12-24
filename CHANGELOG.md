@@ -4,6 +4,11 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **Realistic mountains and forest** (*Environment ▸ Horizon ▸ Skyline*), beside the ones there were: pictures all round with no sky of their own. The
+  look's sky and clouds show above them, and its sun and sky light them, so they follow the hour, the golden hour and the night. **Rotation** chooses
+  which part is behind the model.
+- **360° pictures with the sky cut out:** a PNG whose sky is transparent shows the look's sky and clouds there, and the look lights both the model and
+  the picture. Until now the transparent part came out as the picture had it underneath, usually black.
 - **Glass opaque from one side in the model:** a face can keep its own copy of the material on its back (imported models do), and **Transparency** did
   not reach it: the glass was clear from one side and nearly opaque from the other. It changes both now, and so does ticking **Double-sided**, which
   leaves alone a back painted with another material.

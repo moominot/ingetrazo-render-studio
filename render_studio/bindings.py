@@ -43,6 +43,7 @@ def controls(panel) -> dict:
         "ground.material_tile": panel.ground_tile,
         "skyline.type": panel.skyline_type, "skyline.height": panel.skyline_height, "skyline.distance": panel.skyline_distance,
         "skyline.seed": panel.skyline_seed, "skyline.colour": panel.skyline_colour,
+        "skyline.turn": panel.skyline_turn,
         "fog.amount": s["fog"], "fog.start": s["fog_start"], "fog.ground_haze": panel.ground_haze,
     }
     c = panel.section_tab

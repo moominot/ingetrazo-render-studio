@@ -133,10 +133,15 @@ SHADOW_DRAWS = {"render": "From the render", "colour": "Colour", "lines": "Lines
 SHADOW_DEFAULT = {"draw": "render", "color": [0.1, 0.12, 0.18], "opacity": 0.5, "spacing": 8.0, "angle": 45.0}
 
 #: The distant skyline that hides the line between ground and sky: key → label.
-SKYLINE_TYPES = {"mountains": "Mountains", "hills": "Hills", "forest": "Distant forest", "city": "City skyline"}
+SKYLINE_TYPES = {"mountains": "Mountains", "hills": "Hills", "forest": "Distant forest", "city": "City skyline",
+                 "mountains_real": "Realistic mountains", "forest_real": "Realistic forest"}
+#: The ones that are pictures all round (``landscapes/``), lit by the scene's sun and sky, and the height each starts with. The others are
+#: drawn: layers of one colour, with a distance, a shape and a colour of their own.
+SKYLINE_PICTURES = {"mountains_real": 12.0, "forest_real": 7.0}
+SKYLINE_DRAWN = tuple(k for k in SKYLINE_TYPES if k not in SKYLINE_PICTURES)
 #: The colour each skyline type has when none is chosen (the same as studio_scene.py's own; linear light).
 SKYLINE_COLOURS = {"mountains": [0.13, 0.17, 0.26], "hills": [0.12, 0.19, 0.12], "forest": [0.03, 0.06, 0.03], "city": [0.17, 0.19, 0.24]}
-SKYLINE_DEFAULT = {"type": "", "height": 4.0, "distance": 0.0, "seed": 1, "color": None}
+SKYLINE_DEFAULT = {"type": "", "height": 4.0, "distance": 0.0, "seed": 1, "color": None, "turn": 0.0}
 
 GROUND_DEFAULT = {"type": "", "color": None, "roughness": 0.9, "haze": 1.0, "offset": 0.0, "grass_radius": 0.0, "ground_radius": 0.0}
 

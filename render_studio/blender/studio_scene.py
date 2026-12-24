@@ -1298,6 +1298,7 @@ def haze_ground(scene, near=120.0, far=1200.0, eye_height=None, obj=None):
     bg = wnodes.get("hdri_background") or next((n for n in wnodes if n.type == "BACKGROUND"), None)
     strength = _seen_strength(bg) if bg else 1.0
     emit = nodes.new("ShaderNodeEmission")
+    emit.name = "haze"                       # (:func:`add_landscapes` finds it by its name)
     emit.inputs["Strength"].default_value = strength
     if whdri is not None:
         # The 360° image looked up level with the horizon, turned as the
@@ -1364,6 +1365,228 @@ def haze_ground(scene, near=120.0, far=1200.0, eye_height=None, obj=None):
     links.new(emit.outputs["Emission"], mix.inputs[2])
     links.new(mix.outputs["Shader"], out.inputs["Surface"])
     say("haze", f"ground melts into the horizon from {near:.0f} to {far:.0f} m")
+
+
+# ---- landscapes with a see-through sky: the extension's own, and a 360° picture of the person's --------------------------------------
+#
+# The program's sky, clouds and sun show above them. They lie at infinity, painted on the world where the camera and the reflections
+# look, and carry NO light of their own: a picture says the colour of each thing (and, the extension's own, how it faces and how
+# far it is, in a second one), and the scene's sun and sky light it. So they follow the hour, and the night. The model's
+# light does not come from them.
+
+#: The extension's landscapes: how far (m) the air hides two thirds of what is there, how high the tallest thing rises (degrees),
+#: and where the ground of the scene looks its foot up (degrees). Two pictures each, ``<kind>_colour.png`` (transparent sky) and
+#: ``<kind>_shape.png`` (the normal in RGB, the distance in the alpha, a logarithm from 100 m to 100 km); from north clockwise.
+LANDSCAPES = {"mountains_real": {"air": 60000.0, "top": 8.8, "foot": -0.25},
+              "forest_real": {"air": 16000.0, "top": 6.8, "foot": -0.35}}
+#: The heights the landscapes' pictures cover, in degrees.
+LANDSCAPE_ROWS = (-3.0, 17.0)
+#: What a photo's things receive of the sun, whichever way they face: nobody knows how.
+PHOTO_SUN = 0.5
+
+
+class _Nodes:
+    """Short names for the maths of a node tree: each method makes a node and returns its output."""
+
+    def __init__(self, nodes, links):
+        self.nodes, self.links = nodes, links
+
+    def put(self, value, socket):
+        if hasattr(value, "is_output"):
+            self.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def new(self, kind, **attrs):
+        node = self.nodes.new(kind)
+        for name, value in attrs.items():
+            setattr(node, name, value)
+        return node
+
+    def math(self, op, *args):
+        node = self.new("ShaderNodeMath", operation=op)
+        for i, a in enumerate(args):
+            self.put(a, node.inputs[i])
+        return node.outputs[0]
+
+    def vec(self, op, *args):
+        node = self.new("ShaderNodeVectorMath", operation=op)
+        for i, a in enumerate(args):
+            self.put(a, node.inputs["Scale"] if op == "SCALE" and i == 1 else node.inputs[i])
+        return node.outputs["Value" if op == "DOT_PRODUCT" else "Vector"]
+
+    def xyz(self, vector):
+        node = self.new("ShaderNodeSeparateXYZ")
+        self.put(vector, node.inputs[0])
+        return node.outputs[0], node.outputs[1], node.outputs[2]
+
+    def vector(self, x, y, z=0.0):
+        node = self.new("ShaderNodeCombineXYZ")
+        for v, socket in zip((x, y, z), node.inputs):
+            self.put(v, socket)
+        return node.outputs[0]
+
+    def mix(self, factor, a, b, data_type="RGBA"):
+        node = self.new("ShaderNodeMix", data_type=data_type)
+        self.put(factor, node.inputs["Factor"])
+        self.put(a, node.inputs["A"])
+        self.put(b, node.inputs["B"])
+        return node.outputs["Result"]
+
+    def picture(self, image, u, v, rim):
+        """``image`` at ``u`` (any number: it goes round) and ``v``. Looked up twice, with the seams half a turn apart, and the
+        one whose seam is far away is taken: EEVEE's reduced pictures show a line where ``u`` jumps from 1 to 0. ``v`` keeps ``rim`` away from the top and the bottom,
+        which those pictures mix (going round in ``u``, they do in ``v`` too)."""
+        v = self.math("MINIMUM", self.math("MAXIMUM", v, rim), 1.0 - rim)
+        one = self.math("FRACT", u)
+        other = self.math("SUBTRACT", self.math("FRACT", self.math("ADD", u, 0.5)), 0.5)
+        near_seam = self.math("GREATER_THAN", self.math("ABSOLUTE", self.math("SUBTRACT", one, 0.5)), 0.25)
+        got = []
+        for uu in (one, other):
+            tex = self.new("ShaderNodeTexImage", extension="REPEAT", interpolation="Linear", image=image)
+            self.put(self.vector(uu, v), tex.inputs["Vector"])
+            got.append(tex)
+        return (self.mix(near_seam, got[0].outputs["Color"], got[1].outputs["Color"]),
+                self.mix(near_seam, got[0].outputs["Alpha"], got[1].outputs["Alpha"], "FLOAT"))
+
+
+def _landscape_of(st):
+    """The job's landscapes, from the farthest: ``[{kind, colour, shape, turn, lift, strength}]`` with their pictures loaded."""
+    found = []
+    sk = st.get("skyline") or {}
+    kind = sk.get("type")
+    if kind in LANDSCAPES:
+        folder = st.get("landscapes") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "landscapes")
+        colour = bpy.data.images.load(os.path.join(folder, kind + "_colour.png"), check_existing=True)
+        shape = bpy.data.images.load(os.path.join(folder, kind + "_shape.png"), check_existing=True)
+        shape.colorspace_settings.name = "Non-Color"
+        shape.alpha_mode = "CHANNEL_PACKED"                # (its alpha is a distance: it must not touch the rest)
+        found.append({"kind": kind, "colour": colour, "shape": shape, "turn": float(sk.get("turn", 0.0)), "strength": 1.0,
+                      "lift": max(0.05, float(sk.get("height", 4.0)) / LANDSCAPES[kind]["top"])})
+    if st.get("hdri") and st.get("hdri_clear"):
+        colour = bpy.data.images.load(str(st["hdri"]), check_existing=True)
+        found.append({"kind": "photo", "colour": colour, "shape": None, "turn": float(st.get("hdri_rotation", 0.0)), "lift": 1.0,
+                      "strength": float(st.get("hdri_strength", 1.0))})
+    return found
+
+
+def landscape_colour(scene, nodes, links, direction, land, foot=False):
+    """What ``land`` shows in ``direction`` (a socket), lit by the scene's sun and sky: ``(colour, alpha)`` sockets. ``foot``:
+    always at its foot, whatever the height looked at (the far ground of the scene melts into it)."""
+    n = _Nodes(nodes, links)
+    x, y, z = n.xyz(n.vec("NORMALIZE", direction))
+    round_ = n.math("DIVIDE", n.math("ARCTAN2", y, x), 2.0 * math.pi)
+    degrees = n.math("DIVIDE", n.math("ARCSINE", z), math.radians(1.0))
+    spec = LANDSCAPES.get(land["kind"])
+    turn = land["turn"] / 360.0
+    if spec is not None:
+        low, high = LANDSCAPE_ROWS
+        at = spec["foot"] if foot else n.math("DIVIDE", degrees, land["lift"])
+        u = n.math("SUBTRACT", 2.25 - turn, round_)                                    # north at the left edge, clockwise
+        v = n.math("DIVIDE", n.math("SUBTRACT", at, low), high - low)
+        rim = 0.05
+    else:
+        u = n.math("SUBTRACT", 2.5 - turn, round_)                                     # as Blender lays an equirectangular picture
+        v = n.math("ADD", n.math("DIVIDE", degrees, 180.0), 0.5)
+        rim = 0.01
+    colour, alpha = n.picture(land["colour"], u, v, rim)
+    if spec is not None and foot:                              # all of it is there: the reduced pictures EEVEE takes at the ground's edge
+        alpha = 1.0                                            # mix the see-through sky in, and it came out as a pale line
+    elif foot:
+        alpha = n.math("MINIMUM", n.math("MULTIPLY", alpha, 4.0), 1.0)      # (a photo may have a hole there; the pale line, no)
+    elif spec is not None:                                     # nothing stands that high: only sky, however reduced the picture is
+        alpha = n.math("MULTIPLY", alpha, n.math("LESS_THAN", at, spec["top"] + 1.0))
+    away = None
+    normal = None
+    if land["shape"] is not None:
+        packed, away = n.picture(land["shape"], u, v, rim)
+        node = n.new("ShaderNodeVectorRotate", rotation_type="Z_AXIS")                 # its relief turns with it
+        node.inputs["Angle"].default_value = -math.radians(land["turn"])
+        links.new(n.vec("MULTIPLY_ADD", packed, (2.0, 2.0, 2.0), (-1.0, -1.0, -1.0)), node.inputs["Vector"])
+        normal = n.vec("NORMALIZE", node.outputs["Vector"])
+    # the sky's light, from where each thing faces, and the horizon's colour, which the air puts over what is far
+    wnodes = scene.world.node_tree.nodes
+    wsky = next((w for w in wnodes if w.type == "TEX_SKY"), None)
+    bg = next((w for w in wnodes if w.type == "BACKGROUND" and not w.name.startswith(("hdri_", "landscape_"))), None)
+    seen = _seen_strength(bg) if bg is not None else 1.0
+    if wsky is not None:
+        lights = core.get("SKY_LIGHT", seen) if bg is not None and bg.inputs["Strength"].is_linked else seen
+        up = (0.0, 0.0, 1.0) if normal is None else n.vec("NORMALIZE", n.vec("MULTIPLY_ADD", normal, (0.8, 0.8, 0.5), (0.0, 0.0, 0.75)))
+        sky = _sky_copy(nodes, wsky)
+        n.put(up if hasattr(up, "is_output") else n.vector(*up), sky.inputs["Vector"])
+        light = n.vec("SCALE", sky.outputs["Color"], 0.8 * lights)
+        rim = _sky_copy(nodes, wsky)
+        links.new(n.vector(x, y, 0.03), rim.inputs["Vector"])
+        horizon = n.vec("SCALE", rim.outputs["Color"], seen)
+    else:
+        plain = tuple(float(c) * seen for c in bg.inputs["Color"].default_value[:3]) if bg is not None else (0.05, 0.05, 0.05)
+        light = horizon = n.vec("ADD", plain, (0.0, 0.0, 0.0))
+    for ob in scene.objects:
+        if ob.type != "LIGHT" or ob.data.type != "SUN":
+            continue
+        toward = tuple(ob.rotation_euler.to_matrix() @ Vector((0.0, 0.0, 1.0)))
+        full = tuple(float(c) * ob.data.energy / math.pi for c in ob.data.color)
+        facing = PHOTO_SUN if normal is None else n.math("MAXIMUM", n.vec("DOT_PRODUCT", normal, toward), 0.0)
+        light = n.vec("ADD", light, n.vec("SCALE", full, facing))
+    lit = n.vec("SCALE", n.vec("MULTIPLY", colour, light), land["strength"])
+    if away is not None:
+        metres = n.math("MULTIPLY", n.math("POWER", 1000.0, away), 100.0)
+        air = n.math("SUBTRACT", 1.0, n.math("EXPONENT", n.math("DIVIDE", metres, -spec["air"])))
+        lit = n.mix(air, lit, horizon)
+    return lit, alpha
+
+
+def add_landscapes(scene, st):
+    """The job's landscapes with a see-through sky, over the world's sky and under the edge of the generated ground. After the lights
+    and the style, whose sun and sky light them. Returns how many."""
+    if scene.world is None or not scene.world.node_tree:
+        return 0
+    lands = _landscape_of(st)
+    nodes, links = _world_nodes(scene)
+    out = next((o for o in nodes if o.type == "OUTPUT_WORLD"), None)
+    for land in lands:
+        behind = next(iter(out.inputs["Surface"].links), None) if out is not None else None
+        if behind is None:
+            return 0
+        behind = behind.from_socket
+        n = _Nodes(nodes, links)
+        colour, alpha = landscape_colour(scene, nodes, links, n.new("ShaderNodeTexCoord").outputs["Generated"], land)
+        bg = n.new("ShaderNodeBackground", name="landscape_background")
+        links.new(colour, bg.inputs["Color"])
+        ray = n.new("ShaderNodeLightPath")                # seen, and in the reflections; the light on the model is the sky's
+        looks = n.math("MAXIMUM", ray.outputs["Is Camera Ray"], ray.outputs["Is Glossy Ray"])
+        mix = n.new("ShaderNodeMixShader")
+        links.new(n.math("MULTIPLY", alpha, looks), mix.inputs[0])
+        links.new(behind, mix.inputs[1])
+        links.new(bg.outputs["Background"], mix.inputs[2])
+        links.new(mix.outputs["Shader"], out.inputs["Surface"])
+        _ground_into(scene, land, float(st.get("hdri_height", 2.5)))
+        w, h = land["colour"].size[:2]
+        say("landscape", land["kind"], f"{w}x{h}", f"turned {land['turn']:.0f}°")
+    return len(lands)
+
+
+def _ground_into(scene, land, eye_height):
+    """The far part of the generated ground melts into the foot of ``land``; under a photo it shows the photo's own ground, as
+    :func:`haze_ground` does with one that has its sky."""
+    ground = bpy.data.objects.get("IngeTrazo ground")
+    mat = ground.data.materials[0] if ground is not None and ground.data.materials else None
+    emit = mat.node_tree.nodes.get("haze") if mat is not None and mat.node_tree else None
+    if emit is None:
+        return
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    n = _Nodes(nodes, links)
+    geo = n.new("ShaderNodeNewGeometry")
+    if land["shape"] is None:
+        ex, ey = _model_centre(ground)
+        direction = n.vec("SUBTRACT", geo.outputs["Position"], (ex, ey, ground.location.z + eye_height))
+    else:
+        direction = n.vec("SCALE", geo.outputs["Incoming"], -1.0)
+    colour, alpha = landscape_colour(scene, nodes, links, direction, land, foot=True)
+    before = next(iter(emit.inputs["Color"].links), None)
+    before = before.from_socket if before is not None else tuple(emit.inputs["Color"].default_value[:3])
+    links.new(n.mix(alpha, n.vec("SCALE", before, emit.inputs["Strength"].default_value), colour), emit.inputs["Color"])
+    emit.inputs["Strength"].default_value = 1.0
 
 
 # ---- the material editor's settings ------------------------------------------------------
@@ -5180,7 +5403,8 @@ def build(job):
             if n.type == "TEX_SKY":
                 n.sky_type = st["sky_type"]
                 say("sky type", n.sky_type)
-    if st.get("hdri"):
+    clear_pano = bool(st.get("hdri") and st.get("hdri_clear"))       # a picture with its sky cut out: see add_landscapes
+    if st.get("hdri") and not clear_pano:
         pano = set_hdri(scene, st["hdri"], float(st.get("hdri_rotation", 0.0)),
                         float(st.get("hdri_strength", 1.0)), bool(st.get("hdri_light", True)))
         if pano is not None and st.get("hdri_light", True) and st.get("hdri_sun", True):
@@ -5197,10 +5421,10 @@ def build(job):
         except Exception as exc:                   # never lose the render over it
             say("backdrop failed", exc)
     ground = job.get("ground")
-    if ground and not (st.get("hdri") and st.get("hdri_light", True)):
+    if ground and not (st.get("hdri") and st.get("hdri_light", True) and not clear_pano):
         world_ground(scene, st.get("ground_color") or ground["color"],
                      float(st.get("world_ground_level", 2.0)))
-    if not ground and not st.get("hdri") and not st.get("backdrop"):
+    if not ground and (clear_pano or not st.get("hdri")) and not st.get("backdrop"):
         try:
             sky_whole_sphere(scene)                # no generated ground: the sky shows all round
         except Exception as exc:                   # never lose the render over it
@@ -5223,10 +5447,14 @@ def build(job):
             apply_style(scene, st["style"], st)         # white, one material, calibrated light
         except Exception as exc:                       # never lose the render over it
             say("style failed", exc)
+    try:
+        add_landscapes(scene, st)
+    except Exception as exc:                           # never lose the render over it
+        say("landscape failed", exc)
     core["set_engine"](scene, job.get("engine", "eevee"), int(job.get("samples", 64)))
     if is_xray(st.get("style")):
         xray_cycles(scene)
-    if job.get("engine") != "cycles" and st.get("hdri") and scene.world is not None:
+    if job.get("engine") != "cycles" and st.get("hdri") and not clear_pano and scene.world is not None:
         wld = scene.world
         for attr, value in (("use_sun_shadow", True), ("sun_threshold", float(st.get("hdri_sun_threshold", 10.0)))):
             if hasattr(wld, attr):

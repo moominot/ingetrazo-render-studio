@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBo
                                QToolButton, QVBoxLayout, QWidget)
 
 from . import labels_above, wheel_guard
-from . import drawing_fog, style_panorama, lights as studio_lights, materials as mats, fast_export, output, pbr, presets, proxies, section, settings_store, studio_data, visibility, widgets
+from . import drawing_fog, see_through, style_panorama, lights as studio_lights, materials as mats, fast_export, output, pbr, presets, proxies, section, settings_store, studio_data, visibility, widgets
 from . import look_model, params, view_camera
 from .style_groups import StyleGroups
 from .toolbar import Commands
@@ -305,6 +305,9 @@ def apply_hdri(block: dict, hdri: dict | None) -> dict:
     lights the scene the white balance goes neutral: the photo has its own."""
     if not hdri or not hdri.get("path"):
         return block
+    if see_through.clear_sky(hdri["path"]):       # its sky is cut out: the look's shows there, and lights the scene and the picture
+        block["hdri_clear"] = True
+        hdri = dict(hdri, light=False)
     light = bool(hdri.get("light", True))
     if light:
         block["white_balance"] = 6500
@@ -380,7 +383,10 @@ def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, 
         block = apply_ground_look(block, ground_look)
         sk = settings_store.skyline(skyline)
         if sk["type"]:
-            block["skyline"] = {k: v for k, v in sk.items() if v is not None}
+            pictured = sk["type"] in presets.SKYLINE_PICTURES
+            block["skyline"] = {k: v for k, v in sk.items() if v is not None and (pictured or k != "turn")}
+            if pictured:
+                block["landscapes"] = str(HERE / "landscapes")
     block = apply_style_block(block, scene, style, lines)
     if params.fine_clean(fine).get("shadows.outline"):
         block["shadow_ink"] = _screen_colour(settings_store.style(style)["color"])     # the shadows' line: the outlines' ink
@@ -874,8 +880,10 @@ class StudioPanel(QWidget):
         self.bg_more.form.addRow("Panorama brightness", self.hdri_strength_row)
         self.bg_more.form.addRow("Viewpoint height", self.hdri_height_row)
         self.hdri_light = QCheckBox("Lights the scene")
-        self.hdri_light.setToolTip("On: the image lights the model (its sun casts the shadows). "
-                                   "Off: the look lights it, the image is only seen behind it.")
+        self.hdri_light.setToolTip(tr("On: the image lights the model (its sun casts the shadows). "
+                                      "Off: the look lights it, the image is only seen behind it.") + " "
+                                   + tr("A PNG with its sky cut out (transparent) never lights the scene: the look's sky is seen "
+                                        "there, and lights the model and the image."))
         self.hdri_light.setChecked(str(st.value(_SETTINGS + "hdri_light", "true")).lower() != "false")
         self.hdri_light.toggled.connect(self._hdri_enable)
         form2.addRow("", self.hdri_light)            # in view: it decides who lights the scene
@@ -1001,13 +1009,18 @@ class StudioPanel(QWidget):
         self.skyline_type.addItem(tr("None"), "")
         for key, label in presets.SKYLINE_TYPES.items():
             self.skyline_type.addItem(tr(label), key)
-        self.skyline_type.setToolTip("Distant mountains, hills, a forest or a city on the horizon: they hide the line where "
-                                     "the ground meets the sky, melt into the sky with distance and cast no shadow.")
+        self.skyline_type.setToolTip(tr("Distant mountains, hills, a forest or a city on the horizon: they hide the line where "
+                                        "the ground meets the sky, melt into the sky with distance and cast no shadow.") + " "
+                                     + tr("The realistic ones are pictures all round with no sky of their own: the sky, the clouds "
+                                          "and the light are the render's."))
         form_h.addRow("Skyline", self.skyline_type)
         self.skyline_height = widgets.NumberSlider(0.5, 20.0, 0.5, "{:.1f}°")
         self.skyline_height.setValue(4.0)
         self.skyline_height.setToolTip("How high the tallest peaks (or towers, or trees) rise above the horizon, in degrees.")
         form_h.addRow("Peak height", self.skyline_height)
+        self.skyline_turn = widgets.NumberSlider(0.0, 360.0, 5.0, "{:.0f}°")
+        self.skyline_turn.setToolTip("Turns the landscape round the model, to choose which part is behind it.")
+        form_h.addRow("Rotation", self.skyline_turn)
         self.skyline_more = widgets.Section()
         self.skyline_distance = widgets.RadiusSlider(5000.0, 50.0)
         self.skyline_distance.setToolTip("How far its farthest layer is. Automatic: at the edge of the ground (its radius, or "
@@ -1034,6 +1047,9 @@ class StudioPanel(QWidget):
         self.skyline_note = self._caption("")
         form_h.addRow(self.skyline_note)
         self.skyline_type.currentIndexChanged.connect(lambda _i: self._skyline_enable())
+        self._skyline_was = ""
+        self.skyline_type.currentIndexChanged.connect(lambda _i: self._skyline_height_follow())
+        self._form_horizon = form_h
         self.skyline_type.currentIndexChanged.connect(self._swatches_follow)
         self.preset.currentIndexChanged.connect(self._swatches_follow)
         col.addWidget(box_horizon)
@@ -2302,7 +2318,7 @@ class StudioPanel(QWidget):
         self.ground_grass.valueChanged.connect(self._schedule_save)
         self.ground_radius.valueChanged.connect(self._schedule_save)
         for sig in (self.skyline_type.currentIndexChanged, self.skyline_height.valueChanged, self.skyline_distance.valueChanged,
-                    self.skyline_seed.valueChanged):
+                    self.skyline_seed.valueChanged, self.skyline_turn.valueChanged):
             sig.connect(self._schedule_save)
         self.ground.toggled.connect(lambda _on: self._skyline_enable())
         self._skyline_enable()
@@ -2452,7 +2468,7 @@ class StudioPanel(QWidget):
         widgets = [self.preset, self.engine, self.quality, self.width, self.hdri, self.ground, self.ground_shadow,
                    self.ground_material, self.ground_tile, self.ground_type, self.ground_rough, self.ground_haze,
                    self.ground_offset, self.ground_grass, self.ground_radius, self.skyline_type, self.skyline_height,
-                   self.skyline_distance, self.skyline_seed,
+                   self.skyline_distance, self.skyline_seed, self.skyline_turn,
                    self.shadow_draw, self.shadow_colour, self.shadow_opacity, self.shadow_spacing, self.shadow_angle,
                    self.hdri_rotation, self.hdri_strength, self.hdri_height, self.hdri_light,
                    self.bg_mode, self.backdrop, self.backdrop_fit, self.backdrop_strength, self.flat_colour,
@@ -2491,6 +2507,8 @@ class StudioPanel(QWidget):
             self.skyline_height.setValue(sk["height"])
             self.skyline_distance.setValue(sk["distance"])
             self.skyline_seed.setValue(sk["seed"])
+            self.skyline_turn.setValue(sk["turn"])
+            self._skyline_was = sk["type"]
             self._skyline_color = sk["color"]
             self.skyline_colour.set_rgb(sk["color"] or self._skyline_default_colour())
             gm = data.get("ground_material")
@@ -2716,13 +2734,17 @@ class StudioPanel(QWidget):
     def _hdri_enable(self, *_a):
         self._stars_enable()
         on = bool(self.hdri.currentData()) and self.bg_mode.currentData() == "pano"
-        for w in (self.hdri_rotation_row, self.hdri_strength_row, self.hdri_height_row, self.hdri_light):
+        clear = on and see_through.clear_sky(self.hdri.currentData())      # its sky is cut out: the look's is seen, and lights
+        for w in (self.hdri_rotation_row, self.hdri_strength_row, self.hdri_height_row):
             w.setEnabled(on)
-        lit = on and self.hdri_light.isChecked()
+        self.hdri_light.setEnabled(on and not clear)
+        lit = on and self.hdri_light.isChecked() and not clear
         # The image's own sky and sun replace the look's: these do nothing then.
         for key in ("clouds", "sun_scale"):
             if key in self.slider_rows:
                 self.slider_rows[key].setEnabled(not lit)
+        if getattr(self, "sky_note", None) is not None:
+            self._clouds_enable()
 
     # -- your presets ---------------------------------------------------------------
     # -- the expert page and the layout ---------------------------------------------------------
@@ -2858,15 +2880,19 @@ class StudioPanel(QWidget):
                 self._form_bg.setRowVisible(w, mode == key)
         self._form_bg.setRowVisible(self.bg_more, mode == "pano")
         self._hdri_enable()
-        sky_only = mode in ("sky", "paper")
-        if "clouds" in self.slider_rows and getattr(self, "sky_note", None) is not None:
-            self.slider_rows["clouds"].setEnabled(sky_only)
-            self.sky_note.setText("" if sky_only else tr("Clouds are the look's sky: the panorama or the picture has its own."))
-            self.sky_note.setVisible(not sky_only)
         hidden = mode not in ("sky", "transparent") and bool(self.output_tab.transparent.isChecked())
         self.bg_note.setText(tr("The Output tab leaves the sky transparent, so this background will not show in the "
                                 "render. Untick «Transparent sky» there.") if hidden else "")
         self._form_bg.setRowVisible(self.bg_note, hidden)
+
+    def _clouds_enable(self) -> None:
+        """The clouds are the look's sky: they do nothing behind a picture that has its own."""
+        mode = self.bg_mode.currentData()
+        ours = mode in ("sky", "paper") or mode == "pano" and see_through.clear_sky(self.hdri.currentData())
+        if "clouds" in self.slider_rows:
+            self.slider_rows["clouds"].setEnabled(ours)
+            self.sky_note.setText("" if ours else tr("Clouds are the look's sky: the panorama or the picture has its own."))
+            self.sky_note.setVisible(not ours)
 
     def _backdrop_changed(self, i):
         if self.backdrop.itemData(i) == _CHOOSE:
@@ -2984,15 +3010,27 @@ class StudioPanel(QWidget):
     def skyline_settings(self) -> dict:
         return {"type": self.skyline_type.currentData() or "", "height": round(self.skyline_height.value(), 2),
                 "distance": round(self.skyline_distance.value(), 1), "seed": int(self.skyline_seed.value()),
-                "color": self._skyline_color}
+                "color": self._skyline_color, "turn": round(self.skyline_turn.value(), 1)}
+
+    def _skyline_height_follow(self) -> None:
+        """Between a drawn skyline and a realistic one the height starts anew: each kind has a usual one."""
+        kind, was = self.skyline_type.currentData() or "", self._skyline_was
+        if kind:
+            self._skyline_was = kind
+            usual = presets.SKYLINE_PICTURES.get(kind, presets.SKYLINE_DEFAULT["height"])
+            if kind in presets.SKYLINE_PICTURES and kind != was or was in presets.SKYLINE_PICTURES and kind not in presets.SKYLINE_PICTURES:
+                self.skyline_height.setValue(usual)
 
     def _skyline_enable(self) -> None:
         """The skyline's controls only when there is one, and only with a generated ground (it stands on it)."""
         has = bool(self.skyline_type.currentData())
         on = self.ground.isChecked()
         self.skyline_type.setEnabled(on)
-        for w in (self.skyline_height, self.skyline_more):
+        for w in (self.skyline_height, self.skyline_more, self.skyline_turn):
             w.setEnabled(has and on)
+        pictured = self.skyline_type.currentData() in presets.SKYLINE_PICTURES
+        self._form_horizon.setRowVisible(self.skyline_turn, pictured)          # (a picture has no distance, shape or colour to choose)
+        self._form_horizon.setRowVisible(self.skyline_more, not pictured)
         self.skyline_note.setText("" if on else tr("The skyline stands on the generated ground: tick «Generated ground» to use it."))
         self.skyline_note.setVisible(not on)
 
@@ -3158,7 +3196,7 @@ class StudioPanel(QWidget):
             return None
         return {"path": path, "rotation": _value(self.hdri_rotation),
                 "strength": 2.0 ** _value(self.hdri_strength), "height": _value(self.hdri_height),
-                "light": self.hdri_light.isChecked()}
+                "light": self.hdri_light.isChecked() and not see_through.clear_sky(path)}
 
     def show_help(self, anchor: str = "panel"):
         from . import ui_help
