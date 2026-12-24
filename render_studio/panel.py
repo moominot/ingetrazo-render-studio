@@ -343,6 +343,10 @@ def lost_text(lost) -> str:
     return tr("Without: {what}. Blender could not make it (details in the log).", what=", ".join(tr(EXTRAS[k]) for k in lost))
 
 
+EXPERT_TIP = ("Expert mode: opens the scene, as Render would make it, in a Blender with its own window to work in it. The file is saved "
+              "first; nothing is rendered.")
+
+
 def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, *,
                      engine: str, quality: int, width: int, height: int, ground: bool = True,
                      ground_shadow: bool = False,
@@ -1240,9 +1244,8 @@ class StudioPanel(QWidget):
         self.render_scenes_btn.setToolTip("Renders the scenes ticked in the Output tab, one after another, into its folder.")
         self.render_scenes_btn.triggered.connect(lambda: self.render_scenes())
         self.expert_btn = QAction("Open in Blender…", self)
-        self.expert_btn.setToolTip("Expert mode: opens the scene, as Render would make it, in a Blender with its own window "
-                                   "to work in it. The file is saved first; nothing is rendered.")
-        self.expert_btn.triggered.connect(lambda: self.open_in_blender())
+        self.expert_btn.setToolTip(EXPERT_TIP)
+        self.expert_btn.triggered.connect(lambda: self.open_in_blender(video=self.output_tab.video_mode()))
         self.commands.preview.setIconText(tr("Preview"))      # the panel's shorter name: a button takes the icon's text
         self.preview_btn = self._command_button(self.commands.preview)
         self.render_btn = widgets.split_button(
@@ -1824,10 +1827,22 @@ class StudioPanel(QWidget):
             win.set_mode("preview")
             self._start_live(prep=True)
 
-    def open_in_blender(self, lights: bool = False):
+    def _name_expert(self, *_a):
+        """«Open in Blender…» says when what it opens is the video."""
+        if self.output_tab.video_mode():
+            self.expert_btn.setText(tr("Open the video in Blender…"))
+            self.expert_btn.setToolTip(tr("Expert mode: opens the video of the ticked scenes in a Blender with its own window, already "
+                                          "animated: the camera and all that is ticked to move. Its Render Animation makes the video "
+                                          "there. The file is saved first; nothing is rendered."))
+        else:
+            self.expert_btn.setText(tr("Open in Blender…"))
+            self.expert_btn.setToolTip(tr(EXPERT_TIP))
+
+    def open_in_blender(self, lights: bool = False, video: bool = False):
         """Expert mode: export the model and open the scene (as Render would make it) in a Blender with its
         window, to work in it. The file is saved first; a modal says what is happening. ``lights``: it is for editing
-        the lights (the Lights window's «Edit in Blender…»): the .blend is watched and the lights come back."""
+        the lights (the Lights window's «Edit in Blender…»): the .blend is watched and the lights come back.
+        ``video``: the ticked scenes' video, animated, instead of the current view."""
         from core import render_blender as rb
         found = self.check_blender()
         if found is None:
@@ -1837,7 +1852,16 @@ class StudioPanel(QWidget):
             return None
         if self._preparing or self._prep is not None:
             return None
+        views = None
+        if video:
+            if self.video_running():
+                self._set_status(tr("A video is being made: wait for it, or cancel it."))
+                return None
+            views = self._video_views()
+            if views is None:
+                return None
         from .prep_dialog import PrepDialog
+        live = bool(views) and self._preview_open()        # (the video stops it while it goes through the first scene)
         self._preparing = True
         self._prep = PrepDialog(self.window if self.window is not None and self.window.isVisible() else self,
                                 "Preparing the model…")
@@ -1846,16 +1870,24 @@ class StudioPanel(QWidget):
         try:
             self._remember()
             work = rb.work_base().parent / "render-studio" / ("expert-" + time.strftime("%Y%m%d-%H%M%S"))
-            width, height = self.output_tab.frame()
-            job, script = write_studio_job(
-                self.app.viewport.scene, self.render_camera(), work, self.preset.currentData(),
-                self.slider_values(), engine=self._render_engine(), quality=self.quality.currentIndex(),
-                width=width, height=height, hdri=self.hdri_settings(), backdrop=self.backdrop_settings(), flat=self.flat_settings(), shadows=self.shadow_settings(), fine=self.fine_settings(), ground=self.ground.isChecked(),
-                ground_material=self.ground_material_settings(), ground_look=self.ground_look_settings(), skyline=self.skyline_settings(), style=self.style_settings(),
-                ground_shadow=self.ground_shadow.isChecked(), materials=self.material_specs(),
-                output=self.output_tab.settings(), doc_path=self.doc_path(),
-                section_opts=self.section_tab.settings(), progress=self._export_progress(),
-                viewport=getattr(self.app, "viewport", None))
+            run = None
+            if views:
+                from .video import VideoRun
+                out = self.output_tab
+                folder = out.folder.text().strip()
+                run = VideoRun(self, views, folder, out.pattern.text().strip() or output.DEFAULT_PATTERN, out.video_fps())
+                job, script = run.for_blender(work, Path(folder) if folder else None, self._export_progress())
+            else:
+                width, height = self.output_tab.frame()
+                job, script = write_studio_job(
+                    self.app.viewport.scene, self.render_camera(), work, self.preset.currentData(),
+                    self.slider_values(), engine=self._render_engine(), quality=self.quality.currentIndex(),
+                    width=width, height=height, hdri=self.hdri_settings(), backdrop=self.backdrop_settings(), flat=self.flat_settings(), shadows=self.shadow_settings(), fine=self.fine_settings(), ground=self.ground.isChecked(),
+                    ground_material=self.ground_material_settings(), ground_look=self.ground_look_settings(), skyline=self.skyline_settings(), style=self.style_settings(),
+                    ground_shadow=self.ground_shadow.isChecked(), materials=self.material_specs(),
+                    output=self.output_tab.settings(), doc_path=self.doc_path(),
+                    section_opts=self.section_tab.settings(), progress=self._export_progress(),
+                    viewport=getattr(self.app, "viewport", None))
             data = json.loads(job.read_text(encoding="utf-8"))
             blend = work / "scene.blend"
             data["expert"], data["blend"] = True, str(blend)
@@ -1888,7 +1920,14 @@ class StudioPanel(QWidget):
             started = res[0] if isinstance(res, tuple) else bool(res)
             if not started:
                 raise RuntimeError("Blender did not start")
-            self._set_status(tr("Opened in Blender. The scene is saved in {path}", path=str(blend)))
+            said = tr("Opened in Blender. The scene is saved in {path}", path=str(blend))
+            if run is not None:
+                said = tr("The video is opening in Blender: Render ▸ Render Animation makes it there. The scene is saved in {path}",
+                          path=str(blend))
+                run.deleteLater()
+                if run.outlines:
+                    said += " " + tr("Without the outlines: Render Studio draws them over each picture.")
+            self._set_status(said)
             return blend
         except Exception as exc:  # noqa: BLE001 - say it, never crash the app
             _log.exception("could not open Blender")
@@ -1897,6 +1936,8 @@ class StudioPanel(QWidget):
         finally:
             self._preparing = False
             self._prep_close()
+            if live:
+                self._start_live()
 
     def _prep_cancelled_expert(self):
         self._cancel_expert = True
@@ -2293,6 +2334,9 @@ class StudioPanel(QWidget):
             combo.currentIndexChanged.connect(self._schedule_save)
         self.width.valueChanged.connect(self._schedule_save)
         self.output_tab.changed.connect(self._schedule_save)
+        for choice in (self.output_tab.mode_view, self.output_tab.mode_scenes, self.output_tab.mode_video):
+            choice.toggled.connect(self._name_expert)
+        self._name_expert()
         self.section_tab.changed.connect(self._schedule_save)
         self.output_tab.changed.connect(self._update_summary)
         self.preset.currentIndexChanged.connect(lambda _i: self.sun_tab._show_sun())
@@ -3237,6 +3281,17 @@ class StudioPanel(QWidget):
         window = getattr(self, "video_window", None)
         return window is not None and window.running()
 
+    def _video_views(self) -> list | None:
+        """The ticked scenes when a video can be made of them; if not, why is said."""
+        views = self.output_tab.chosen_views()
+        if len(views) < 2:
+            self._set_status(tr("Tick at least two scenes in the Output tab."))
+            return None
+        if self.output_tab.projection.currentData() != "normal":
+            self._set_status(tr("A video needs the normal view: change it in the Output tab, under Projection."))
+            return None
+        return views
+
     def render_video(self):
         """The ticked scenes as a video rendered by Blender (video.py), into the Output tab's folder."""
         from .video import VideoDialog
@@ -3248,16 +3303,12 @@ class StudioPanel(QWidget):
         if self.proc is not None or getattr(self, "_batch", False):
             self._set_status(tr("A render is under way: wait for it, then make the video."))
             return None
-        views = out.chosen_views()
-        folder = out.folder.text().strip()
-        if len(views) < 2:
-            self._set_status(tr("Tick at least two scenes in the Output tab."))
+        views = self._video_views()
+        if views is None:
             return None
+        folder = out.folder.text().strip()
         if not folder:
             self._set_status(tr("Choose a folder in the Output tab first."))
-            return None
-        if out.projection.currentData() != "normal":
-            self._set_status(tr("A video needs the normal view: change it in the Output tab, under Projection."))
             return None
         if getattr(self, "video_window", None) is None:
             self.video_window = VideoDialog(self)

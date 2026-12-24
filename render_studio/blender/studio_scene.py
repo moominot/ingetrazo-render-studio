@@ -5244,9 +5244,9 @@ def _turn_sun(scene, job, toward):
                 trees[0].nodes["rs_clouds_" + ch].inputs[1].default_value = k
 
 
-def move_sun(scene, sun):
+def move_sun(scene, sun, light=True):
     """The sun of a frame: ``{"toward": [x, y, z], "metered": [[share, [x, y, z]], …]}``, the shares of the places whose exposure
-    this frame mixes. Nothing on a scene without the day's sun."""
+    this frame mixes. Nothing on a scene without the day's sun. ``light`` False: the bounced light stays as it was."""
     job = _STATE.get("job") or {}
     st = job.get("studio") or {}
     if job.get("ambience", "day") not in ("day", "overcast") or (st.get("hdri") and st.get("hdri_light", True)
@@ -5256,12 +5256,12 @@ def move_sun(scene, sun):
     lux = style_parts(st.get("style"))["surface"] == "lux"
     path = _STATE.setdefault("sun_path", {"ev": {}, "base": scene.view_settings.exposure, "bounce": None, "at": None, "shown": None})
 
-    def go(d):
+    def go(d, light=True):
         if path["at"] != d:
             _turn_sun(scene, job, d)
             path["at"] = d
         was = path["bounce"]
-        if was is None or Vector(was).angle(Vector(d)) > math.radians(BOUNCE_SUN):
+        if light and (was is None or Vector(was).angle(Vector(d)) > math.radians(BOUNCE_SUN)):
             bounced_light(scene, st)
             path["bounce"] = d
 
@@ -5293,7 +5293,7 @@ def move_sun(scene, sun):
             scene.view_settings.exposure = path["shown"] = ev
             _develop(scene, job)
             finish_style(scene, st.get("style"))
-    go(toward)
+    go(toward, light)
     return True
 
 
@@ -6996,10 +6996,161 @@ def save_final(scene, out):
     say("saved", out["path"])
 
 
+# ---- a video to work in: what moves, as keyframes ------------------------------------------------------------------------
+
+def _video_trees(scene):
+    """The node trees with something that a video moves: the sky, its copies and what the sun lights, and the water."""
+    trees = [scene.world.node_tree] if scene.world is not None and scene.world.node_tree else []
+    for mat in bpy.data.materials:
+        if mat.node_tree and (mat.get("ingetrazo_finish") == "water" or
+                              any(n.type == "TEX_SKY" or n.get("rs_sun") for n in mat.node_tree.nodes)):
+            trees.append(mat.node_tree)
+    return trees + [g for g in bpy.data.node_groups if g.name.startswith("studio water ")]
+
+
+def _video_parts(scene, figures, trees):
+    """``{key: (owner, property)}``: all that may change from one frame of a video to the next. The keys outlive the compositor,
+    which :func:`move_sun` makes again when the exposure changes."""
+    cam, parts = scene.camera, {}
+    for ob in [cam, bpy.data.objects.get("IngeTrazo sun"), *(f[0] for f in figures), *(w["holder"] for w in _STATE.get("walkers") or ())]:
+        if ob is not None:
+            turn = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(ob.rotation_mode, "rotation_euler")
+            for prop in ("location", turn, "scale"):
+                parts["object", ob.name, prop] = (ob, prop)
+    for prop in ("type", "lens", "ortho_scale", "shift_x", "shift_y", "clip_start", "clip_end"):
+        parts["camera", prop] = (cam.data, prop)
+    for prop in ("use_dof", "focus_distance", "aperture_fstop"):
+        parts["dof", prop] = (cam.data.dof, prop)
+    lamp = bpy.data.objects.get("IngeTrazo sun")
+    if lamp is not None:
+        parts["lamp", "energy"], parts["lamp", "color"] = (lamp.data, "energy"), (lamp.data, "color")
+    parts["exposure"] = (scene.view_settings, "exposure")
+    comp = compositor_of(scene)
+    for i, tree in enumerate([*trees, *([comp] if comp is not None else [])]):
+        for node in tree.nodes:
+            if node.type == "TEX_SKY":
+                for prop in ("sun_elevation", "sun_rotation", "sun_direction"):
+                    if hasattr(node, prop):
+                        parts[i, node.name, prop] = (node, prop)
+            for n, sock in enumerate(node.inputs):
+                if not sock.is_linked and sock.type in ("VALUE", "RGBA", "VECTOR"):
+                    parts[i, node.name, n] = (sock, "default_value")
+    return parts
+
+
+def _curves_of(block):
+    """The curves of a data-block's animation (Blender 4.4 put them in layers, 5 took the old list away)."""
+    data = block.animation_data
+    action = data.action
+    if getattr(action, "layers", None) and getattr(data, "action_slot", None) is not None:
+        return action.layers[0].strips[0].channelbag(data.action_slot).fcurves
+    return action.fcurves
+
+
+def _continuous(prop, values):
+    """Turns as one goes on turning: no way round the other side between two frames."""
+    import numpy as np
+    if prop in ("rotation_euler", "sun_rotation"):
+        return np.unwrap(values, axis=0)
+    if prop == "rotation_quaternion":
+        signs = np.where((values[1:] * values[:-1]).sum(1) < 0.0, -1.0, 1.0)
+        values[1:] *= np.cumprod(signs)[:, None]
+    return values
+
+
+def _keep_moving(owner, prop, values):
+    """``values``, one a frame from frame 1 on, as the keyframes of ``owner.prop``; False when it does not move."""
+    import numpy as np
+    if all(v == values[0] for v in values):
+        return False
+    rna = owner.bl_rna.properties[prop]
+    steps = rna.type in ("ENUM", "BOOLEAN")                # these jump, the rest go on straight between frames
+    if rna.type == "ENUM":
+        values = [rna.enum_items[v].value for v in values]
+    table = np.array(values, dtype=np.float64).reshape(len(values), -1)
+    if not steps:
+        table = _continuous(prop, table)
+    if not owner.keyframe_insert(prop, frame=1):
+        return False
+    path = owner.path_from_id(prop)
+    for curve in [c for c in _curves_of(owner.id_data) if c.data_path == path]:
+        line = table[:, curve.array_index]
+        keep = np.ones(len(line), dtype=bool)               # (a stretch that stands still: only its ends)
+        keep[1:-1] = (line[1:-1] != line[:-2]) | (line[1:-1] != line[2:])
+        at = np.flatnonzero(keep)
+        points = curve.keyframe_points
+        points.add(len(at) - len(points))
+        points.foreach_set("co", np.stack([at + 1.0, line[at]], axis=1).astype(np.float32).ravel())
+        points.foreach_set("interpolation", np.full(len(at), 0 if steps else 1, dtype=np.int32))      # CONSTANT, LINEAR
+        curve.update()
+    return True
+
+
+def animate(scene, figures, video):
+    """The built scene made the whole video, to be worked in: every frame is set as :func:`serve` would before rendering it, and
+    what changed on the way is kept as keyframes; then the timeline and the output are the video's. EEVEE's bounced light, a
+    measure that cannot have keyframes, is the first frame's."""
+    job, frames, fps = _STATE["job"], video["frames"], int(video["fps"])
+    w, h = int(job["width"]), int(job["height"])
+    trees = None
+    seen = []
+
+    def put(frame, light=False):
+        if "sun" in frame:
+            move_sun(scene, frame["sun"], light)
+        set_view(scene, frame["camera"], w, h)
+        set_dof(scene, frame["camera"], _DOF["amount"], _DOF["focus"], _DOF["fstop"])
+        core["face_figures"](figures, frame["camera"])
+        if "people_time" in frame:
+            set_people_time(frame["people_time"])
+        if "water_time" in frame:
+            set_water_time(frame["water_time"])
+        if "cloud_drift" in frame:
+            move_clouds(scene, frame["cloud_drift"])
+
+    for frame in frames:
+        put(frame)
+        trees = trees or _video_trees(scene)
+        values = {}
+        for key, (owner, prop) in _video_parts(scene, figures, trees).items():
+            v = getattr(owner, prop)
+            values[key] = tuple(v) if hasattr(v, "__len__") and not isinstance(v, str) else v
+        seen.append(values)
+    put(frames[0], light=True)
+    moving = sum(_keep_moving(owner, prop, [values[key] for values in seen])
+                 for key, (owner, prop) in _video_parts(scene, figures, trees or []).items())
+    for walker in _STATE.get("walkers") or ():             # their steps were timed at WALK_RATE: now at the video's rate
+        for arm in walker["arms"]:
+            for track in arm.animation_data.nla_tracks if arm.animation_data else ():
+                for strip in track.strips:
+                    strip.scale *= fps / WALK_RATE
+    for at, name in video.get("markers") or ():
+        scene.timeline_markers.new(name, frame=int(at) + 1)
+    scene.frame_start, scene.frame_end = 1, len(frames)
+    r = scene.render
+    r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
+    r.fps, r.fps_base = fps, 1.0
+    core["set_samples"](scene, int(job.get("samples", 64)))
+    if r.engine == "CYCLES":
+        r.use_persistent_data = True                       # (as the video made by Render Studio)
+        if hasattr(scene.cycles, "denoising_use_gpu"):
+            scene.cycles.denoising_use_gpu = True
+    if hasattr(r.image_settings, "media_type"):
+        r.image_settings.media_type = "VIDEO"
+    r.image_settings.file_format = "FFMPEG"
+    r.ffmpeg.format, r.ffmpeg.codec = "MPEG4", "H264"
+    r.ffmpeg.constant_rate_factor, r.ffmpeg.audio_codec = "HIGH", "NONE"
+    r.filepath = video["output"]
+    scene.frame_set(1)
+    say("animated", len(frames), "frames,", moving, "things move")
+
+
 def expert_open(scene, job):
     """Expert mode: the scene is built and left open for the person to work in (Blender runs with its window):
     the model, materials, sky, lights, camera and engine of the final render, no picture made. Its pictures are
     packed in the file, which is saved first (job «blend») so it can be opened again."""
+    if job.get("video"):
+        animate(scene, _STATE.get("figures") or [], job["video"])
     fit_vignette(scene)
     try:
         bpy.ops.file.pack_all()

@@ -1483,5 +1483,9 @@
 "Sun movement": "Movimiento del sol",
 "When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the sky go from each one's to the next one's while the camera glides. Unticked, the whole video has the first scene's hour. If the sun sets on the way it gets dark, without stars or moon.": "Si las escenas marcadas tienen horas o fechas distintas, el sol, las sombras y el color del cielo pasan de las de una a las de la siguiente mientras la cámara se mueve. Sin marcar, todo el vídeo tiene la hora de la primera escena. Si el sol se pone por el camino, oscurece, sin estrellas ni luna.",
 "The first ticked scene has no sun to move: it is a night, or its 360° background lights it.": "La primera escena marcada no tiene ningún sol que mover: es de noche o la ilumina el fondo 360°.",
-"The ticked scenes all have the same date and hour.": "Todas las escenas marcadas tienen la misma fecha y hora."
+"The ticked scenes all have the same date and hour.": "Todas las escenas marcadas tienen la misma fecha y hora.",
+"Open the video in Blender…": "Abrir el vídeo en Blender…",
+"Expert mode: opens the video of the ticked scenes in a Blender with its own window, already animated: the camera and all that is ticked to move. Its Render Animation makes the video there. The file is saved first; nothing is rendered.": "Modo experto: abre el vídeo de las escenas marcadas en un Blender con ventana propia, ya animado: la cámara y todo lo que hayas marcado que se mueva. Allí, Render Animation hace el vídeo. Primero se guarda el archivo; no se renderiza nada.",
+"The video is opening in Blender: Render ▸ Render Animation makes it there. The scene is saved in {path}": "El vídeo se está abriendo en Blender: allí, Render ▸ Render Animation lo hace. La escena se guarda en {path}",
+"Without the outlines: Render Studio draws them over each picture.": "Sin los contornos: Render Studio los dibuja encima de cada imagen."
 }

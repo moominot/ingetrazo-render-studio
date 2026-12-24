@@ -306,6 +306,37 @@ ok(tab.sun_note.isVisibleTo(tab) and "night" in tab.sun_note.text(), "the Night 
 first["look"] = "clear"
 tab.sun_moves.setChecked(False)
 
+# -- the same video, opened in Blender's window -------------------------------------------------
+tab.mode_view.setChecked(True); qa.processEvents()
+plain = panel.expert_btn.text()
+tab.mode_video.setChecked(True); qa.processEvents()
+ok("video" in panel.expert_btn.text() and "video" not in plain and "Video" not in plain, f"the button says what it opens ({plain} / {panel.expert_btn.text()})")
+class Stand:
+    command = [sys.executable, "-c", "pass"]
+found, panel.check_blender = panel.check_blender, lambda: Stand
+held, stored = panel.settings_dict(), json.dumps(app.document_data({}), sort_keys=True)
+tab._tick_scenes(False)
+ok(panel.open_in_blender(video=True) is None and "two" in panel.status.text().lower(), f"with no scenes it says so ({panel.status.text()})")
+tab._tick_scenes(True)
+for v, hour in zip(views, (9, 12, 11)):
+    v.shadows = {"enabled": True, "month": 6, "day": 21, "hour": hour, "minute": 0}
+tab.sun_moves.setChecked(True); tab.clouds.setChecked(True)
+panel.expert_btn.setEnabled(True); panel.expert_btn.trigger()
+blends = sorted((cache / "render-studio").glob("expert-*"))
+job = json.loads((blends[-1] / "job.json").read_text(encoding="utf-8")) if blends else {}
+film = job.get("video") or {}
+ok(job.get("expert") and not job.get("serve") and str(job.get("blend", "")).endswith("scene.blend"), "the button writes a scene to open, not to render" + f" ({panel.status.text()[:200]})")
+ok(len(film.get("frames") or ()) == 61 and film["fps"] == 24, f"with every frame of the video ({len(film.get('frames') or ())})")
+ok(set(film["frames"][0]) == {"camera", "sun", "cloud_drift"}, f"and only what was ticked and is there ({sorted(film['frames'][0])})")
+ok([m[0] for m in film["markers"]] == [0, 24, 48] and film["frames"][24]["camera"] == film["frames"][30]["camera"]
+   and film["frames"][23]["camera"] != film["frames"][24]["camera"], f"a mark where each scene is reached ({film['markers']})")
+ok(Path(film["output"]).parent == out and film["output"].endswith(".mp4") and not Path(film["output"]).exists(), "its video would go to the folder, over no other")
+ok("Render Animation" in panel.status.text(), f"how to go on is said ({panel.status.text()[:90]})")
+ok(panel.settings_dict() == held and json.dumps(app.document_data({}), sort_keys=True) == stored and app.viewport.camera.distance == view_distance
+   and not panel._batch and not panel._preparing, "panel, drawing and view as they were")
+tab.sun_moves.setChecked(False); tab.clouds.setChecked(False)
+panel.check_blender = found
+
 # -- how long it will take --------------------------------------------------------------------
 ok(not win.go_btn.isVisibleTo(win), "a short video asks nothing")
 ok(V.duration(9061) == "2 h 31 min" and V.duration(20) == "1 min", f"long times in words ({V.duration(9061)}, {V.duration(20)})")

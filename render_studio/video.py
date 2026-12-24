@@ -16,6 +16,9 @@ The first frames rendered also tell how long the whole video will take: beyond a
 
 The frames stay on disk until the video is made: a cancelled video goes on where it was when asked again with
 nothing changed. The planning is plain Python.
+
+The same video can be opened in Blender's window instead (``VideoRun.for_blender``): the scene with all that moves as
+keyframes, one a frame, ready for its Render Animation.
 """
 from __future__ import annotations
 
@@ -39,6 +42,8 @@ HERE = Path(__file__).resolve().parent
 FPS = (24, 25, 30, 60)
 DEFAULT_FPS = 24
 ASK_OVER = 300          # seconds still to go beyond which it asks before rendering them all
+#: What a frame's request says of the scene (the rest is how it is rendered).
+MOVES = ("camera", "sun", "people_time", "water_time", "cloud_drift")
 SAMPLE_FRAMES = 3       # rendered to tell how long it takes: the first (Blender still preparing) is not counted
 
 
@@ -320,30 +325,46 @@ class VideoRun(QObject):
         app.viewport.update()
 
     def _prepare(self, base: dict) -> None:
-        from core import render_blender as rb
-        panel = self.panel
         self.progress.emit(0, 0, tr("Preparing the model…"))
         QApplication.processEvents()
+        self.target = self._target(self.folder)
+        shutil.rmtree(self.job_dir, ignore_errors=True)
+        self._plan(self.job_dir)
+        self._keep_frames()
+        self.queue = [i for i in range(len(self.requests)) if not self.frame_path(i).is_file()]
+        self.reused = len(self.requests) - len(self.queue)
+        self.measuring = len(self.queue) > SAMPLE_FRAMES
+        if self.measuring:                                   # the first, one from half way and the last go first
+            picked = [self.queue[0], self.queue[len(self.queue) // 2], self.queue[-1]]
+            self.queue = picked + [i for i in self.queue if i not in picked]
+        self._draw_lines(self.queue[:SAMPLE_FRAMES] if self.measuring else self.queue)
+
+    def _target(self, folder: Path) -> Path:
+        """The video's file (never one that is there already), with the drawing and the panel as the first scene has them."""
+        panel = self.panel
+        look = presets.label(panel.preset.currentData(), "en")
+        doc = Path(panel.doc_path()).stem if panel.doc_path() else ""
+        return free_name(folder, output.file_name(self.pattern, doc, look, time.strftime("%Y%m%d-%H%M%S"), ".mp4", scene="video"))
+
+    def _plan(self, job_dir: Path, serve: bool = True, progress=None) -> None:
+        """Writes the model and the look in ``job_dir`` and works out what each frame shows (``requests`` and their ``order``)."""
+        from core import render_blender as rb
+        panel = self.panel
         app = panel.app
+        self.job_dir = job_dir
         width, height = panel.output_tab.frame()
         self.width, self.height = even(width), even(height)
         self.engine = panel._render_engine()
         quality = panel.quality.currentIndex()
         self.samples = rb.SAMPLES[self.engine][max(0, min(2, quality))]
         cameras, self.order = cameras_of(app.viewport.camera, self.views, path_of(self.views, app.scene, self.fps))
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        look = presets.label(panel.preset.currentData(), "en")
-        doc = Path(panel.doc_path()).stem if panel.doc_path() else ""
-        self.target = free_name(self.folder, output.file_name(self.pattern, doc, look, stamp, ".mp4", scene="video"))
-
-        shutil.rmtree(self.job_dir, ignore_errors=True)
-        self.job_dir.mkdir(parents=True, exist_ok=True)
+        job_dir.mkdir(parents=True, exist_ok=True)
         out = output.clean({"size": "custom", "height": self.height, "format": "png", "outlines": False})
         from .panel import write_studio_job
         job, script = write_studio_job(
-            app.scene, cameras[0], self.job_dir,
+            app.scene, cameras[0], job_dir,
             panel.preset.currentData(), panel.slider_values(),
-            engine=self.engine, quality=quality, width=self.width, height=self.height, serve=True,
+            engine=self.engine, quality=quality, width=self.width, height=self.height, serve=serve, progress=progress,
             hdri=panel.hdri_settings(), backdrop=panel.backdrop_settings(), flat=panel.flat_settings(),
             shadows=panel.shadow_settings(), fine=panel.fine_settings(), ground=panel.ground.isChecked(),
             ground_material=panel.ground_material_settings(), ground_look=panel.ground_look_settings(),
@@ -389,14 +410,25 @@ class VideoRun(QObject):
         self.clouds = bool(clouds)
         self.sun = bool(sun)
         self.quality_name, self.quality = panel.quality.currentText(), quality
-        self._keep_frames()
-        self.queue = [i for i in range(len(self.requests)) if not self.frame_path(i).is_file()]
-        self.reused = len(self.requests) - len(self.queue)
-        self.measuring = len(self.queue) > SAMPLE_FRAMES
-        if self.measuring:                                   # the first, one from half way and the last go first
-            picked = [self.queue[0], self.queue[len(self.queue) // 2], self.queue[-1]]
-            self.queue = picked + [i for i in self.queue if i not in picked]
-        self._draw_lines(self.queue[:SAMPLE_FRAMES] if self.measuring else self.queue)
+
+    # -- or in Blender's own window ------------------------------------------------------------
+    def for_blender(self, work: Path, folder: Path | None, progress=None) -> tuple:
+        """The video as a scene to work in, animated, instead of rendered here: ``(job, script)``, written in ``work``. Blender
+        would save its video in ``folder`` (or beside the scene)."""
+        self.panel._stop_live()            # (the drawing goes to the first scene and back: the live view would follow it)
+
+        def write(_base):
+            self._plan(work, serve=False, progress=progress)
+            self.target = self._target(folder or work)
+        self._with_drawing(write)
+        glide, pause = timing(self.panel.app.scene)
+        data = json.loads(self.job.read_text(encoding="utf-8"))
+        data["video"] = {
+            "fps": self.fps, "output": str(self.target),
+            "frames": [{k: v for k, v in self.requests[i].items() if k in MOVES} for i in self.order],
+            "markers": [[round(n * (glide + pause) * self.fps), v.name] for n, v in enumerate(self.views)]}      # (when each is reached)
+        self.job.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return self.job, self.script
 
     def _lines_path(self, camera: int) -> Path:
         return self.job_dir / f"lines-{camera:05d}.png"
