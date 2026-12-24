@@ -2,6 +2,12 @@
 
 The newest first. Versions before 0.29.0 are told in the git history and in the release notes on GitHub.
 
+## Not published yet
+
+- **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
+  casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
+  with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.
+
 ## 0.39.0
 
 **EEVEE on big models and lawns** is the centre of this version: the live view keeps up with a lawn, and the shadows that were missing are there.

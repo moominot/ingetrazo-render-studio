@@ -284,6 +284,7 @@ clamped) and has no Qt dependency.
 - `tests/test_opacity_offline.py` checks the transparency in the model (reach, undo, the editor); `tests/test_opacity_e2e.py` goes IngeTrazo → GLB → real Blender and checks the floor shows through (needs `BPY_PYTHON`).
 - `tests/test_water_editor_offline.py` checks the water controls of the editor.
 - `tests/test_relief_bpy.py` renders a brick wall and a pool with a REAL Blender (the `bpy` module, `pip install bpy`) with and without relief and checks the height map and the difference; skipped when `bpy` is missing.
+- `tests/test_sky_sun_bpy.py` looks towards the sun's lamp with a REAL Blender, all round the compass, and checks that the sky's glow is there.
 - `tests/test_cube_preview_offline.py` checks the cube preview (picture, tile, colour, polish, metal, relief, glass, glow) and its wiring in the editor.
 - `tests/test_live_blender_offline.py` runs the live view with a real Blender (house on a lawn) and times the
   quick image, the draft, frames while orbiting, a material edit, edits in a row, a change of look (same Blender,
