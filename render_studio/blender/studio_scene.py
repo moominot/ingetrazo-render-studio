@@ -53,6 +53,23 @@ say = core["say"]
 
 # ---- the sky -----------------------------------------------------------------------
 
+_core_set_world = core["set_world"]
+
+
+def set_world(scene, sun_dir):
+    """IngeTrazo's sky with its sun where the lamp is. The Sky Texture's Sun Rotation is measured from +Y clockwise, as a compass;
+    render_scene.py gives it 90 degrees minus that, so the glow was up to half a turn away from the light and the shadows."""
+    _core_set_world(scene, sun_dir)
+    if sun_dir is None or scene.world is None:
+        return
+    for node in scene.world.node_tree.nodes:
+        if node.type == "TEX_SKY" and hasattr(node, "sun_rotation"):
+            node.sun_rotation = math.atan2(sun_dir[0], sun_dir[1])
+
+
+core["set_world"] = set_world                          # everything that makes a sky, and copies it, starts from this one
+
+
 def _world_nodes(scene):
     world = scene.world
     return world.node_tree.nodes, world.node_tree.links
