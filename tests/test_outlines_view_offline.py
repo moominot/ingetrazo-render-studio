@@ -1,7 +1,7 @@
 """The outlines of a drawing with something the render leaves out (a light's symbol, an object hidden inside another) come from the 3D view's
 own arrays, not from walking the model again: the same lines and faces as the walk, much sooner, and the view is left as it was.
 Offscreen, with IngeTrazo's own window, no Blender. argv: <ingetrazo-src> <render-studio repo>"""
-import os, sys, time
+import os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 SRC, REPO = [os.path.abspath(a) for a in sys.argv[1:3]]
 sys.path[:0] = [SRC, REPO]
@@ -94,6 +94,41 @@ ok(t_fast < t_walk, "...sooner")
 after = view.hlr_geometry_now()
 ok(not lamp.hidden and not top.hidden and gone.hidden and scene.version == version and len(house.children) == 3, "the drawing is as it was")
 ok(all(np.array_equal(a, b, equal_nan=True) for a, b in zip(before, after)), "and so is the view, with its symbols")
+
+
+# ---- kept between renders
+panel.work = tempfile.mkdtemp()
+panel.style_settings = lambda: {"mode": "none", "width": look["width"], "color": [0, 0, 0]}
+look, cam = {"width": 1.0}, view.camera
+cam.target, cam.distance = V(10, 10, 0), 90.0
+finds, real = [], outlines.lineset
+outlines.lineset = lambda *a, **k: (finds.append(1), real(*a, **k))[1]
+
+
+def found(what, again, w=640, h=360):
+    n = len(finds)
+    got = panel.line_set(cam, w, h)
+    ok(got is not None and len(got[0]) > 0 and got[1] == outlines.window_style(panel.style_settings()) and (len(finds) > n) == again, what)
+    return got[0]
+
+
+first = found("the lines are found for the first render", True)
+ok(found("a second one of the same view takes them as they are", False) is first, "...the very same")
+look["width"] = 3.0
+found("...with another thickness too: it is put on them later", False)
+cam.yaw += 0.1
+found("another camera: found again", True)
+found("another size: found again", True, 800, 450)
+scene.groups[-1].hidden = True; scene.version += 1
+found("something hidden: found again", True, 800, 450)
+scene.shown_version = getattr(scene, "shown_version", 0) + 1; scene.version += 1      # (what a saved view shows or hides)
+found("a saved view that shows other objects: found again", True, 800, 450)
+top.ext = {}
+found("a light's symbol that is rendered now: found again", True, 800, 450)
+scene.groups.append(placed(box(Mesh(), 0.0), "new", x=12.0)); scene.version += 1
+found("the model changed: found again", True, 800, 450)
+found("...and kept from then on", False, 800, 450)
+outlines.lineset = real
 
 
 class Old:                                              # an IngeTrazo whose view has no such reading
