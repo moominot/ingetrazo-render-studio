@@ -1311,7 +1311,6 @@
 "a lower quality": "chất lượng thấp hơn",
 "no water movement": "không có chuyển động nước",
 "fewer frames per second": "ít khung hình mỗi giây hơn",
-"The video will take about {total} in all, {rest} of it still to come.": "Video sẽ mất tổng cộng khoảng {total}, còn lại {rest}.",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "{frames} khung hình cần kết xuất ở {width} × {height}, {engine}, chất lượng: {quality}.",
 "Quicker with: {ways}.": "Nhanh hơn nếu: {ways}.",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "Nếu hủy, các khung hình đã kết xuất được giữ lại và dùng lại nếu không thay đổi gì.",

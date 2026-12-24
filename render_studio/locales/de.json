@@ -1311,7 +1311,6 @@
 "a lower quality": "geringerer Qualität",
 "no water movement": "keiner Wasserbewegung",
 "fewer frames per second": "weniger Bildern pro Sekunde",
-"The video will take about {total} in all, {rest} of it still to come.": "Das Video dauert insgesamt etwa {total}, davon noch {rest}.",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "{frames} Bilder zu rendern in {width} × {height}, {engine}, Qualität: {quality}.",
 "Quicker with: {ways}.": "Schneller mit: {ways}.",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "Beim Abbrechen bleiben die gerenderten Bilder erhalten und werden wiederverwendet, wenn nichts geändert wird.",

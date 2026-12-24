@@ -32,8 +32,9 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QPainter, QPalette, QPen
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import bulk_render, icons, labels_above, output, presets, settings_store, view_camera, wheel_guard
 from .i18n import tr
@@ -256,9 +257,9 @@ def video_settings(base: dict, view) -> dict:
 class VideoRun(QObject):
     """One video: ``start()`` prepares it (with the drawing) and leaves Blender rendering."""
 
-    progress = Signal(int, int, str)       # done, total, what is being done
+    progress = Signal(int, int, str)       # done, total (0: not known yet, or nothing to count), what is being done
     finished = Signal(str, str)            # "done" | "cancelled" | "failed", the video's path or the reason
-    ask = Signal(str)                      # how long it will take: answer with go_on() or cancel()
+    ask = Signal(str, str, str)            # how long it will take, what of, what would be quicker: answer with go_on() or cancel()
     released = Signal()                    # the drawing is no longer needed
 
     def __init__(self, panel, views, folder, pattern, fps: int, parent=None):
@@ -294,7 +295,6 @@ class VideoRun(QObject):
         panel._stop_live()                 # the live Blender and the video's should not run together
         self.root = rb.work_base().parent / "render-studio" / "video"
         self.job_dir, self.frames_dir = self.root / "job", self.root / "frames"
-        self._t_start = time.monotonic()
         try:
             self._with_drawing(self._prepare)
         except Exception as exc:  # noqa: BLE001 - say it, never crash the app
@@ -451,7 +451,7 @@ class VideoRun(QObject):
         for n, c in enumerate(todo, 1):
             if self.cancelled:
                 return
-            self.progress.emit(n, len(todo), tr("Drawing the outlines…"))
+            self.progress.emit(*((0, 0) if self.measuring else (n, len(todo))), tr("Drawing the outlines…"))
             QApplication.processEvents()
             t = time.monotonic()
             path = self.panel.line_layer(self.cameras[c], self.width, self.height, self._lines_path(c), quiet=True)
@@ -511,7 +511,7 @@ class VideoRun(QObject):
             self._encode()
             return
         self.stage = "render"
-        self.progress.emit(self.reused, len(self.requests), tr("Blender is preparing the scene…"))
+        self.progress.emit(0, 0, tr("Blender is preparing the scene…"))
         self._process([*self.command, "-b", "--factory-startup", "--python", str(self.script), "--", str(self.job)])
 
     def _send(self) -> None:
@@ -537,15 +537,17 @@ class VideoRun(QObject):
             if line.startswith("INGETRAZO ready"):
                 self._t_mark = time.monotonic()
                 if self.measuring:
-                    self.progress.emit(self.reused, len(self.requests), self._measuring_text())
+                    self.progress.emit(0, 0, self._measuring_text())
                 self._send()
             elif line.startswith("INGETRAZO done") and self.current is not None:
                 (self.frames_dir / "part.png").replace(self.frame_path(self.current))
                 self.rendered_now += 1
                 if self.measuring and self._measure():
                     continue
-                self.progress.emit(self.reused + self.rendered_now, len(self.requests),
-                                   self._measuring_text() if self.measuring else self._remaining())
+                if self.measuring:
+                    self.progress.emit(0, 0, self._measuring_text())
+                else:
+                    self.progress.emit(self.reused + self.rendered_now, len(self.requests), self._remaining())
                 self._send()
 
     def _measuring_text(self) -> str:
@@ -574,10 +576,10 @@ class VideoRun(QObject):
             self.go_on()
             return
         self.waiting = True
-        self.ask.emit(self.warning(time.monotonic() - self._t_start + rest, rest))
+        self.ask.emit(*self.warning(rest))
 
-    def warning(self, total: float, rest: float) -> str:
-        """What is asked before a long video: how long, what of, and what would make it quicker."""
+    def warning(self, rest: float) -> tuple:
+        """What is asked before a long video, in few words: (how long, what of, what would make it quicker)."""
         engine = "Cycles" if self.engine == "cycles" else "EEVEE"
         ways = [tr("a smaller size")]
         if self.engine == "cycles":
@@ -592,14 +594,10 @@ class VideoRun(QObject):
             ways.append(tr("no cloud movement"))
         if self.fps > DEFAULT_FPS:
             ways.append(tr("fewer frames per second"))
-        return "\n\n".join([
-            tr("The video will take about {total} in all, {rest} of it still to come.",
-               total=duration(total), rest=duration(rest)),
-            tr("{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.",
-               frames=len(self.requests) - self.reused, width=self.width, height=self.height, engine=engine,
-               quality=self.quality_name),
-            tr("Quicker with: {ways}.", ways=", ".join(ways)),
-            tr("If you cancel, the frames already rendered are kept and used again if nothing is changed.")])
+        return (tr("The video will take about {time}", time=duration(rest)),
+                tr("{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.",
+                   frames=len(self.queue), width=self.width, height=self.height, engine=engine, quality=self.quality_name),
+                tr("Quicker with: {ways}.", ways=", ".join(ways)))
 
     def go_on(self) -> None:
         """Render the rest (drawing first the outlines still missing)."""
@@ -634,7 +632,7 @@ class VideoRun(QObject):
 
     def _encode(self) -> None:
         self.stage = "encode"
-        self.progress.emit(len(self.requests), len(self.requests), tr("Making the video…"))
+        self.progress.emit(0, 0, tr("Making the video…"))
         self.part = self.root / "video-part.mp4"
         self.part.unlink(missing_ok=True)
         spec = self.root / "encode.json"
@@ -690,8 +688,43 @@ class VideoRun(QObject):
         return how == "done"
 
 
+class Spinner(QWidget):
+    """A turning arc in the accent: something is being done, and there is nothing to count yet."""
+
+    def __init__(self, parent=None, size: int = 28):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self._angle = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._turn)
+
+    def _turn(self) -> None:
+        self._angle = (self._angle - 12) % 360           # (clockwise)
+        self.update()
+
+    def showEvent(self, ev) -> None:  # noqa: N802 (Qt)
+        self._timer.start()
+        super().showEvent(ev)
+
+    def hideEvent(self, ev) -> None:  # noqa: N802 (Qt)
+        self._timer.stop()
+        super().hideEvent(ev)
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802 (Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = QRectF(self.rect()).adjusted(3, 3, -3, -3)
+        p.setPen(QPen(self.palette().color(QPalette.Mid), 3))
+        p.drawEllipse(box)
+        p.setPen(QPen(icons._accent(), 3, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(box, self._angle * 16, 100 * 16)
+        p.end()
+
+
 class VideoDialog(QDialog):
-    """What the video is doing, a bar, Cancel. What to render and where are the Output tab's."""
+    """What the video is doing: a spinner until it is known how long it is, then a bar; Cancel. What to render and where are the
+    Output tab's."""
 
     def __init__(self, panel, parent=None):
         super().__init__(parent or panel)
@@ -702,12 +735,18 @@ class VideoDialog(QDialog):
         lay = QVBoxLayout(self)
         self.paused = QLabel("")                     # shown only while it waits for an answer
         self.paused.setWordWrap(True)
-        self.paused.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self.paused.setStyleSheet("font-weight: bold; font-size: 16px;")
         self.paused.hide()
         lay.addWidget(self.paused)
         self.status = QLabel("")
         self.status.setWordWrap(True)
-        lay.addWidget(self.status)
+        doing = QHBoxLayout()
+        doing.setSpacing(10)
+        self.spinner = Spinner()
+        self.spinner.hide()
+        doing.addWidget(self.spinner)
+        doing.addWidget(self.status, 1)
+        lay.addLayout(doing)
         self.bar = QProgressBar()
         lay.addWidget(self.bar)
         row = QHBoxLayout()
@@ -741,9 +780,8 @@ class VideoDialog(QDialog):
         run.ask.connect(self._ask)
         run.released.connect(lambda: self._show_as(Qt.NonModal) if self.isVisible() else None)
         self._asking(False)
-        self.bar.setRange(0, 0)
         self.close_btn.setText(tr("Cancel"))
-        self.status.setText(tr("Starting…"))
+        self._progress(0, 0, tr("Starting…"))
         self._show_as(Qt.ApplicationModal)          # the drawing is being read: not to be changed meanwhile
         QTimer.singleShot(0, self, lambda: self._begin(run))
         return True
@@ -763,11 +801,14 @@ class VideoDialog(QDialog):
         self.raise_()
 
     def _asking(self, on: bool) -> None:
-        """The window as a question, or as progress. Asking, the bar goes: standing still, it looks as if it had hung."""
-        self.paused.setText(tr("The video is paused: press Continue to make it.") if on else "")
+        """The window as a question, or not. Asking, nothing in it says that work goes on: no bar, no spinner."""
         self.paused.setVisible(on)
         self.go_btn.setVisible(on)
-        self.bar.setVisible(not on)
+        if on:
+            self.bar.hide()
+            self.spinner.hide()
+        self.status.setToolTip("")
+        self.close_btn.setToolTip("")
         self.setWindowTitle(tr("Paused — Render Studio video") if on else tr("Render Studio — video"))
 
     def busy_text(self) -> str:
@@ -776,11 +817,14 @@ class VideoDialog(QDialog):
             return tr("The video is paused: press Continue in its window, or cancel it.")
         return tr("A video is being made: wait for it, or cancel it.")
 
-    def _ask(self, message: str) -> None:
+    def _ask(self, how_long: str, what: str, quicker: str) -> None:
         """How long it will take, to go on or not: the window comes back if it was hidden, the panel says it too, and the
         program's button in the task bar calls if another program is in front."""
-        self.status.setText(message)
         self._asking(True)
+        self.paused.setText(how_long)
+        self.status.setText(what + "\n" + tr("Do you want to go on?"))
+        self.status.setToolTip(quicker)
+        self.close_btn.setToolTip(tr("If you cancel, the frames already rendered are kept and used again if nothing is changed."))
         self.panel._set_status(self.busy_text())
         lay = self.layout()                          # (adjustSize() cuts wrapped text short)
         self.resize(self.width(), max(self.height(), lay.totalHeightForWidth(self.width())))
@@ -799,13 +843,18 @@ class VideoDialog(QDialog):
         return self.run is not None
 
     def _progress(self, done: int, total: int, what: str) -> None:
-        self.bar.setRange(0, total)                  # 0 of 0: a moving bar
-        self.bar.setValue(done)
+        self.spinner.setVisible(not total)
+        self.bar.setVisible(bool(total))
+        if total:
+            self.bar.setRange(0, total)
+            self.bar.setValue(done)
         self.status.setText(what)
 
     def _finished(self, how: str, what: str) -> None:
         run, self.run = self.run, None
         self._asking(False)
+        self.spinner.hide()
+        self.bar.setVisible(how == "done")
         if self.windowModality() != Qt.NonModal:
             self._show_as(Qt.NonModal)
         self.close_btn.setText(tr("Close"))
@@ -817,8 +866,6 @@ class VideoDialog(QDialog):
             text = tr("Cancelled. The frames already rendered are kept: ask for the video again to go on.")
         else:
             text = what
-        if self.bar.maximum() == 0:
-            self.bar.setRange(0, 1)
         self.status.setText(text)
         self.panel._set_status(text)
         if run is not None:

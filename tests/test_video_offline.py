@@ -357,6 +357,7 @@ ok(not win.go_btn.isVisibleTo(win), "a short video asks nothing")
 ok(V.duration(9061) == "2 h 31 min" and V.duration(20) == "1 min", f"long times in words ({V.duration(9061)}, {V.duration(20)})")
 V.ASK_OVER = -1                                               # any video is long
 
+seen = []
 def start():
     results.clear()
     asked = []
@@ -364,7 +365,9 @@ def start():
     while win.run is None: qa.processEvents()
     run = win.run
     run.finished.connect(lambda how, what: results.append((how, what)))
-    run.ask.connect(asked.append)
+    run.ask.connect(lambda *texts: asked.append(texts))
+    seen.clear()
+    run.progress.connect(lambda d, t, w: seen.append((t, win.spinner.isVisibleTo(win), win.bar.isVisibleTo(win))))
     t = time.time()
     while not asked and not results and time.time() - t < 60:
         qa.processEvents(); time.sleep(0.01)
@@ -377,14 +380,15 @@ log.unlink()
 win, run, asked = start()
 total = len(run.requests)
 ok(len(asked) == 1 and not results and win.go_btn.isVisibleTo(win), f"it asks and waits ({len(asked)}, {results})")
-ok(win.paused.isVisibleTo(win) and "paused" in win.paused.text() and "Paused" in win.windowTitle() and not win.bar.isVisibleTo(win),
-   "the window says it is paused, with no bar standing still")
+ok(len(seen) >= V.SAMPLE_FRAMES and all(x == (0, True, False) for x in seen), f"until then a spinner and no bar ({seen})")
+ok(win.paused.isVisibleTo(win) and "will take about" in win.paused.text() and "Paused" in win.windowTitle(), f"how long, in big ({win.paused.text()!r})")
+ok(not win.bar.isVisibleTo(win) and not win.spinner.isVisibleTo(win), "and nothing that looks like work going on")
 ok("paused" in panel.status.text(), f"the panel says it too ({panel.status.text()!r})")
 panel.status.setText(""); panel.render()
 ok("paused" in panel.status.text(), "asking for a render meanwhile: it says the video waits for an answer")
 ok(renders() == V.SAMPLE_FRAMES, f"after {V.SAMPLE_FRAMES} frames, nothing more meanwhile ({renders()})")
-ok(f"{total} frames" in asked[0] and f"{run.width} × {run.height}" in asked[0] and "no water movement" in asked[0],
-   f"frames, size and what is quicker ({asked[0]!r})")
+ok(f"{total - V.SAMPLE_FRAMES} frames" in asked[0][1] and f"{run.width} × {run.height}" in win.status.text() and "no water movement" in win.status.toolTip()
+   and len(win.status.text()) < 110, f"frames and size, briefly; what is quicker, on hovering ({win.status.text()!r})")
 ok(run.frame_path(0).is_file() and run.frame_path(total // 2).is_file() and run.frame_path(total - 1).is_file(),
    "the samples are frames of the video: first, middle, last")
 win.close_btn.click()
@@ -394,7 +398,7 @@ log.unlink()
 win, run, asked = start()
 ok(run.reused == V.SAMPLE_FRAMES and len(asked) == 1, f"asked again, the samples are reused ({run.reused})")
 win.go_btn.click()
-ok(not win.paused.isVisibleTo(win) and win.bar.isVisibleTo(win) and "Paused" not in win.windowTitle() and "paused" not in panel.status.text(),
+ok(not win.paused.isVisibleTo(win) and win.bar.isVisibleTo(win) and not win.spinner.isVisibleTo(win) and "Paused" not in win.windowTitle() and "paused" not in panel.status.text(),
    "answered: the bar is back and nothing says paused")
 wait(win, results)
 ok(results and results[0][0] == "done" and renders() + V.SAMPLE_FRAMES == total,

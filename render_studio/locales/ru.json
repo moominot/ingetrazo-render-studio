@@ -1311,7 +1311,6 @@
 "a lower quality": "более низкое качество",
 "no water movement": "без движения воды",
 "fewer frames per second": "меньше кадров в секунду",
-"The video will take about {total} in all, {rest} of it still to come.": "Всего видео займёт около {total}, из них осталось {rest}.",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "Кадров для рендера: {frames}, {width} × {height}, {engine}, качество: {quality}.",
 "Quicker with: {ways}.": "Быстрее будет так: {ways}.",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "При отмене готовые кадры сохраняются и используются снова, если ничего не менять.",
