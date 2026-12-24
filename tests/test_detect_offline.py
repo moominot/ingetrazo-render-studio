@@ -27,13 +27,15 @@ cases = {
     "glass": ["Vidre", "Vidre finestra", "Vidrio_templado", "Translucent_Glass_Blue", "Cristal", "Verre", "Glas"],
     "lawn": ["Gespa", "gespa_01", "Césped", "Cesped", "Grass", "Vegetation_Grass_Artificial", "Lawn", "Herba",
              "Hierba", "Rasen", "Pelouse", "Relva"],
-    "meadow": ["Herba alta", "Hierba_alta", "Tall grass", "GrassLong", "Prat", "Prado", "Meadow"],
+    "meadow": ["Herba alta", "Hierba_alta", "Tall grass", "GrassLong", "Prat", "Prado", "Meadow", "Pasto", "Pasto_01",
+               "Pastos", "PastoVerde"],
     "light": ["Llum", "Luz", "LED panel", "Neon", "Làmpada", "Lámpara", "Emissive_white", "Glow"],
     "foliage": ["Fulles", "Fullatge", "Hojas", "Follaje", "Foliage_01", "Leaves", "Feuillage", "Blätter", "Folhagem",
                 "Mata rodona florida - leaves", "Mata rodona florida - leaves (dark)", "Arbust - leaves (light)"],
     None: ["Fulla de porta", "Hoja de puerta", "Door leaf", "Leaf", "Fulleret", "Leavening", "Plant - stems",
            "Mata rodona florida - flowers","Marbre", "Mármol", "Marble_07", "Formigó", "Paret", "Light grey", "Light wood", "Glasur", "Seat",
-           "Ledge", "Lampshade_fabric", "Pratique", "Herbal", "Mariner", "Granit", "Brick_01", "Vidal", ""],
+           "Ledge", "Lampshade_fabric", "Pratique", "Herbal", "Mariner", "Granit", "Brick_01", "Vidal", "Pastor", "Gos pastor",
+           "Pastor_alemany", "Pastoral", "Pastós", ""],
 }
 for want, names in cases.items():
     bad = [n for n in names if D(n) != want]
