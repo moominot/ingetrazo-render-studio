@@ -221,6 +221,32 @@ def suns_of(views, scene, fps: int) -> list:
     return out
 
 
+#: Below this height (the sine of 3° under the horizon) the video goes into the night.
+NIGHTFALL = -0.052
+
+
+class daylight:
+    """While the job is written: the drawing at midday of its date, for a video that starts in the dark. Blender builds a day, and
+    each frame says how much of the night there is."""
+
+    def __init__(self, scene, wanted: bool):
+        self.scene, self.wanted, self.kept = scene, wanted, None
+
+    def __enter__(self):
+        sh = getattr(self.scene, "shadows", None)
+        if self.wanted and sh is not None:
+            from . import sun_site
+            noon = sun_site.info(sun_site.site(self.scene))["noon"]
+            self.kept = (sh.hour, sh.minute)
+            sh.hour, sh.minute = noon // 60, noon % 60
+        return self
+
+    def __exit__(self, *exc):
+        if self.kept is not None:
+            self.scene.shadows.hour, self.scene.shadows.minute = self.kept
+        return False
+
+
 def even(n: int) -> int:
     """H.264 wants even sizes."""
     return max(2, int(n) // 2 * 2)
@@ -340,17 +366,31 @@ class VideoRun(QObject):
         self.job_dir.mkdir(parents=True, exist_ok=True)
         out = output.clean({"size": "custom", "height": self.height, "format": "png", "outlines": False})
         from .panel import write_studio_job
-        job, script = write_studio_job(
-            app.scene, cameras[0], self.job_dir,
-            panel.preset.currentData(), panel.slider_values(),
-            engine=self.engine, quality=quality, width=self.width, height=self.height, serve=True,
-            hdri=panel.hdri_settings(), backdrop=panel.backdrop_settings(), flat=panel.flat_settings(),
-            shadows=panel.shadow_settings(), fine=panel.fine_settings(), ground=panel.ground.isChecked(),
-            ground_material=panel.ground_material_settings(), ground_look=panel.ground_look_settings(),
-            skyline=panel.skyline_settings(), style=panel.style_settings(), lines=None,
-            ground_shadow=panel.ground_shadow.isChecked(), materials=panel.material_specs(), output=out,
-            doc_path=panel.doc_path(), section_opts=panel.section_tab.settings(),
-            viewport=getattr(app, "viewport", None), walkers=panel.output_tab.walking())
+        suns = []
+        if panel.output_tab.sun_motion() and sun_moves(panel.settings_dict()) and hours_change(self.views, app.scene):
+            suns = suns_of(self.views, app.scene, self.fps)
+        day = next((s["toward"] for s in suns if s["toward"][2] > 0.0), None)       # what Blender builds is one
+        if day is None:
+            suns = []                                        # a video all of it in the dark: the night of always
+        elif suns[0]["toward"][2] <= 0.0:
+            day = max((s["toward"] for s in suns), key=lambda d: d[2])
+        with daylight(app.scene, bool(suns) and suns[0]["toward"][2] <= 0.0):
+            job, script = write_studio_job(
+                app.scene, cameras[0], self.job_dir,
+                panel.preset.currentData(), panel.slider_values(),
+                engine=self.engine, quality=quality, width=self.width, height=self.height, serve=True,
+                hdri=panel.hdri_settings(), backdrop=panel.backdrop_settings(), flat=panel.flat_settings(),
+                shadows=panel.shadow_settings(), fine=panel.fine_settings(), ground=panel.ground.isChecked(),
+                ground_material=panel.ground_material_settings(), ground_look=panel.ground_look_settings(),
+                skyline=panel.skyline_settings(), style=panel.style_settings(), lines=None,
+                ground_shadow=panel.ground_shadow.isChecked(), materials=panel.material_specs(), output=out,
+                doc_path=panel.doc_path(), section_opts=panel.section_tab.settings(),
+                viewport=getattr(app, "viewport", None), walkers=panel.output_tab.walking(),
+                night_too=any(s["toward"][2] < NIGHTFALL for s in suns))
+        if suns:                                             # (an overcast look says no sun of its own; it moves the same)
+            data = json.loads(job.read_text(encoding="utf-8"))
+            data["sun"] = list(day)
+            job.write_text(json.dumps(data, indent=2), encoding="utf-8")
         self.job, self.script = job, script
         from . import walkers as _walk
         walk = panel.output_tab.walking() and bool(_walk.shown_walkers(app.scene))
@@ -369,11 +409,9 @@ class VideoRun(QObject):
         water = panel.output_tab.water_motion() and has_water(app.scene, panel.material_specs())
         clouds = panel.output_tab.cloud_motion() and has_clouds(panel.settings_dict())
         wind, speed = wind_of(self.requests[0]["camera"]), panel.output_tab.cloud_speed()
-        sun = (panel.output_tab.sun_motion() and sun_moves(panel.settings_dict()) and bool(json.loads(job.read_text(encoding="utf-8")).get("sun"))
-               and hours_change(self.views, app.scene))
+        sun = bool(suns)
         if water or walk or clouds or sun:
             # something moves: no two frames are alike, the pauses' neither; each has its own instant
-            suns = suns_of(self.views, app.scene, self.fps) if sun else []
             frames = [dict(self.requests[c], **({"water_time": i / self.fps} if water else {}),
                            **({"people_time": i / self.fps} if walk else {}),
                            **({"cloud_drift": cloud_drift(wind, speed, i / self.fps)} if clouds else {}),
