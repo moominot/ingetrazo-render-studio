@@ -39,6 +39,7 @@ _SETTINGS = "render_studio/"
 BAR_HEIGHT, BAR_ICON = 32, 20
 #: The bar: one faint rounded strip; its buttons have no ground of their own until the pointer is on them. The one that
 #: matters most in each state (``primary``) is tinted with the accent.
+NOTE_STYLE = "QFrame#rs_lines_note { background: rgba(232,150,42,46); border-radius: 6px; }"      # a notice: amber, very soft
 BAR_STYLE = """
 QFrame#rs_window_bar {{ background: rgba(128,128,128,26); border-radius: 8px; }}
 QFrame#rs_window_bar QPushButton, QFrame#rs_window_bar QToolButton {{
@@ -182,6 +183,21 @@ class ImageWindow(QWidget):
         self.summary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         info.addWidget(self.preview_info, 2)
         info.addWidget(self.summary, 3)
+        # a notice, only when the live view leaves the outlines out: between the picture and what is said of it
+        self.lines_note = QFrame()
+        self.lines_note.setObjectName("rs_lines_note")
+        self.lines_note.setStyleSheet(NOTE_STYLE)
+        note = QHBoxLayout(self.lines_note)
+        note.setContentsMargins(8, 5, 8, 5)
+        note.setSpacing(8)
+        note_icon = QLabel()
+        note_icon.setPixmap(icons.icon("grp_outline").pixmap(QSize(18, 18)))
+        note.addWidget(note_icon, 0, Qt.AlignTop)
+        self.lines_note_text = QLabel("")
+        self.lines_note_text.setWordWrap(True)
+        note.addWidget(self.lines_note_text, 1)
+        self.lines_note.setVisible(False)
+        lay.addWidget(self.lines_note)
         lay.addWidget(self.info_row)                           # under the picture, above the messages
         self.preview_info.setToolTip("The picture on screen: «Save picture…» saves exactly this one. With High "
                                      "preview quality it is as big as the window shows it.")
@@ -993,6 +1009,7 @@ class ImageWindow(QWidget):
         has_panel = self.panel is not None
         self.view.set_live_state(mode == "preview" and has_panel)
         self.info_row.setVisible(mode in ("preview", "rendering") and has_panel)
+        self._sync_lines_note()
         QTimer.singleShot(0, self._fit_bar)
         self.bar_preview.setVisible(mode in ("preview", "rendering") and has_panel)
         for w in (self.render_btn, self.render_save_btn, self.expert_btn):
@@ -1162,6 +1179,14 @@ class ImageWindow(QWidget):
 
     def set_preview_info(self, text: str) -> None:
         self.preview_info.setText(text)
+
+    def set_lines_note(self, text: str) -> None:
+        """The notice that the picture on screen goes without its outlines ("": it has them, or has none to draw)."""
+        self.lines_note_text.setText(text)
+        self._sync_lines_note()
+
+    def _sync_lines_note(self) -> None:
+        self.lines_note.setVisible(self.mode == "preview" and bool(self.lines_note_text.text()))      # (the final picture has them)
 
     def picture_pixels(self, aspect: float) -> int:
         """How many screen pixels wide a picture of ``aspect`` is when it fits the view."""

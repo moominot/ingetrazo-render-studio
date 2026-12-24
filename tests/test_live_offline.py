@@ -147,6 +147,32 @@ ok(glb.stat().st_mtime_ns != t_glb and "X" in (jl["studio"].get("materials") or 
 ok(live.starts == 1, "all in the same Blender")
 ok(str(QSettings().value("render_studio/live_follow_changes")).lower() in ("true", "1"), "the switches are remembered")
 
+# ---- a big model: the live view goes without the outlines, and the window says it ---------
+win, note = panel.window, panel.window.lines_note
+styled = panel.style_settings
+ok(note.isHidden(), "no outlines asked for: no notice")
+panel._big_model = lambda: True
+def again():                                          # a new picture of the same scene, settled
+    app.viewport.camera.yaw += 0.1
+    n = len(renders())
+    return wait(lambda: any("samples=8" in l for l in renders()[n:])) and wait(lambda: not live._busy)
+ok(again() and note.isHidden(), "a big model with no outlines: no notice either")
+panel.style_settings = lambda: {**styled(), "width": 1.5}
+ok(again() and note.isVisibleTo(win) and "does not draw the outlines" in win.lines_note_text.text(), "a big model with outlines: the window says they are not drawn")
+ok("you can change" in win.lines_note_text.text(), "...and that they can be changed once the render is made")
+out_settings = panel.output_tab.settings
+panel.output_tab.settings = lambda: {**out_settings(), "projection": "360"}; panel._update_summary()
+ok(note.isVisibleTo(win) and "render has them" not in win.lines_note_text.text(), "a panorama has no outlines: nothing is promised")
+panel.output_tab.settings = lambda: {**out_settings(), "format": "exr"}; panel._update_summary()
+ok(win.lines_note_text.text().endswith("The render has them."), "a deeper format: they are in the picture, not changed afterwards")
+panel.output_tab.settings = out_settings; panel._update_summary()
+for mode in ("rendering", "final"):
+    win.set_mode(mode); ok(note.isHidden(), f"no notice while the window is «{mode}»")
+win.set_mode("preview"); ok(note.isVisibleTo(win), "back to the preview: there it is")
+del panel._big_model; panel.line_layer = lambda *a, **k: None         # (this stand-in for the 3D view has no geometry to draw from)
+ok(again() and note.isHidden(), "a model that is not big has its outlines: no notice")
+panel.style_settings = styled
+
 # a final render stops the live view; the final picture stays on screen; Back to preview brings it back
 panel._stop_live()
 ok(not live.active and live._proc is None, "a final render stops the live Blender")

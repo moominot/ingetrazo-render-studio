@@ -1472,5 +1472,8 @@
 "There is nothing of the model there. Click on something else.": "Aquí no hay nada del modelo. Haz clic en otra cosa.",
 "This picture cannot say which material is there. Pick it in the 3D view.": "En esta imagen no se puede saber qué material hay. Elígelo en la vista 3D.",
 "Click the preview to choose its material here.": "Haz clic en la vista previa para elegir aquí su material.",
-"Click a face or an object, in the 3D view or in the preview, to choose its material here.": "Haz clic en una cara o un objeto, en la vista 3D o en la vista previa, para elegir aquí su material."
+"Click a face or an object, in the 3D view or in the preview, to choose its material here.": "Haz clic en una cara o un objeto, en la vista 3D o en la vista previa, para elegir aquí su material.",
+"Big model: the preview does not draw the outlines.": "Modelo grande: la vista previa no dibuja los contornos.",
+"The render has them and, once it is made, you can change their thickness, colour and stroke.": "En la captura sí están y, una vez hecha, podrás cambiar su grosor, su color y su trazo.",
+"The render has them.": "En la captura sí están."
 }

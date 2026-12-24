@@ -2245,6 +2245,21 @@ class StudioPanel(QWidget):
             return
         self.window.show_draft(path)
         self.window.set_preview_info(self._preview_info())
+        self._show_lines_note()
+
+    def _show_lines_note(self) -> None:
+        """The window says it when the live view leaves the outlines out (a big model): asked for and not seen, they look broken."""
+        if self.window is None:
+            return
+        text = ""
+        if getattr(self._live, "lines_left_out", False):
+            text = tr("Big model: the preview does not draw the outlines.")
+            out = self.output_tab.settings()
+            if self._host is None and out.get("projection") not in ("flat", "360"):         # (a panorama has none either)
+                # (a PNG or a JPEG keeps them as vectors in the window; in a deeper format they are already in the picture)
+                text += " " + (tr("The render has them and, once it is made, you can change their thickness, colour and stroke.")
+                               if out.get("format") in ("png", "jpeg") else tr("The render has them."))
+        self.window.set_lines_note(text)
 
     def _preview_info(self) -> str:
         """What the picture in the preview window is: its engine and its size."""
@@ -2270,6 +2285,7 @@ class StudioPanel(QWidget):
             self.window.set_progress(fraction)
 
     def _update_summary(self, *_a):
+        self._show_lines_note()                   # (what it says of the render depends on the output)
         if self.window is not None:
             w, h = self.output_tab.frame()
             engine = {"cycles": "Cycles", "eevee": "EEVEE", None: tr("Automatic")}[self.final_engine()]

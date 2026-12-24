@@ -125,7 +125,7 @@ horizon colour), cast no shadow and are dark at night. <b>Peak height</b> is the
 the generated ground. The <b>realistic</b> mountains and forest are pictures all round with no sky of their own: the sky and the clouds are the
 render's, and its sun and sky light them, at any hour. They have a <b>Rotation</b>, to choose which part is behind the model, instead of a distance, a
 shape and a colour. The mountains cast no shadow on one another.</td></tr>
-<tr><td valign='top'><b>Style</b></td><td>How the picture is drawn; every style can have <b>outlines</b> (their thickness in pixels, 0 = none, and their colour).
+<tr><td valign='top'><b>Style</b></td><td>How the picture is drawn; every style can have <b>outlines</b> (their thickness in pixels, 0 = none, and their colour). On a big model the live preview goes without them and says so: the render has them.
 <b>None</b>: as it is. <b>White</b>: every material white. <b>Model</b>: a maquette, every object wearing one material (a colour, or a material of the
 drawing). <b>Light</b>: the picture shows the <b>lux</b> each surface receives, in false colour with a scale drawn at the right (round numbers chosen
 from the picture, or fixed with <i>Scale up to</i>); approximate: white matte surfaces, a clear day's sun (100 000 lx) and the lamps' lumens.
