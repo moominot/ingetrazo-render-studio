@@ -1378,8 +1378,8 @@ def haze_ground(scene, near=120.0, far=1200.0, eye_height=None, obj=None):
 # light does not come from them.
 
 #: The extension's landscapes: how far (m) the air hides two thirds of what is there, how high the tallest thing rises (degrees),
-#: and where the ground of the scene looks its foot up (degrees). Two pictures each, ``<kind>_colour.png`` (transparent sky) and
-#: ``<kind>_shape.png`` (the normal in RGB, the distance in the alpha, a logarithm from 100 m to 100 km); from north clockwise.
+#: and where the ground of the scene looks its foot up (degrees). Two pictures each, ``<kind>_colour.webp`` (transparent sky) and
+#: ``<kind>_shape.webp`` (the normal in RGB, the distance in the alpha, a logarithm from 100 m to 100 km); from north clockwise.
 LANDSCAPES = {"mountains_real": {"air": 60000.0, "top": 8.8, "foot": -0.25},
               "forest_real": {"air": 16000.0, "top": 6.8, "foot": -0.35}}
 #: The heights the landscapes' pictures cover, in degrees.
@@ -1460,8 +1460,8 @@ def _landscape_of(st):
     kind = sk.get("type")
     if kind in LANDSCAPES:
         folder = st.get("landscapes") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "landscapes")
-        colour = bpy.data.images.load(os.path.join(folder, kind + "_colour.png"), check_existing=True)
-        shape = bpy.data.images.load(os.path.join(folder, kind + "_shape.png"), check_existing=True)
+        colour = bpy.data.images.load(os.path.join(folder, kind + "_colour.webp"), check_existing=True)
+        shape = bpy.data.images.load(os.path.join(folder, kind + "_shape.webp"), check_existing=True)
         shape.colorspace_settings.name = "Non-Color"
         shape.alpha_mode = "CHANNEL_PACKED"                # (its alpha is a distance: it must not touch the rest)
         found.append({"kind": kind, "colour": colour, "shape": shape, "turn": float(sk.get("turn", 0.0)), "strength": 1.0,

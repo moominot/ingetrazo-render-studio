@@ -33,8 +33,9 @@ ok("hdri_clear" not in b and b["hdri_light"] and b["white_balance"] == 6500, "wi
 
 ok(list(presets.SKYLINE_TYPES)[:4] == ["mountains", "hills", "forest", "city"], "the drawn skylines are still there, first")
 for kind in presets.SKYLINE_PICTURES:
-    ok(all((HERE / "landscapes" / f"{kind}_{x}.png").is_file() for x in ("colour", "shape")), f"{kind} has its pictures")
-    ok(see_through.clear_sky(HERE / "landscapes" / f"{kind}_colour.png"), f"{kind} has no sky of its own")
+    ok(all((HERE / "landscapes" / f"{kind}_{x}.webp").is_file() for x in ("colour", "shape")), f"{kind} has its pictures")
+    img = QImage(str(HERE / "landscapes" / f"{kind}_colour.webp"))
+    ok(img.pixelColor(img.width() // 2, 0).alpha() == 0 and img.pixelColor(img.width() // 2, img.height() - 1).alpha() == 255, f"{kind} has no sky of its own")
     s = SS.clean({"look": "clear", "skyline": {"type": kind, "height": 9, "turn": 135}})
     new = look_model.from_v1(s)
     ok(s["skyline"]["turn"] == 135 and new["skyline.turn"] == 135 and look_model.to_v1(new)["skyline"] == s["skyline"], f"{kind}: its turn is kept")

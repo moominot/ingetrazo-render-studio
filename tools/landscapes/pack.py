@@ -3,8 +3,8 @@
 
 Run:  python pack.py <folder with the .npy files> <render_studio/landscapes>
 
-``<kind>_colour.png``: the colour of things (sRGB) with the sky transparent. ``<kind>_shape.png``, half the size: the normal in RGB and the
-distance in the alpha (a logarithm, from 100 m to 100 km). studio_scene.py lights them.
+``<kind>_colour.webp``: the colour of things (sRGB) with the sky transparent. ``<kind>_shape.webp``, half the size: the normal in RGB and the
+distance in the alpha (a logarithm, from 100 m to 100 km), without loss. studio_scene.py lights them. (As PNG they made the extension larger than the 5 MB the official catalog takes.)
 """
 import os, sys
 import numpy as np
@@ -20,6 +20,6 @@ for k,g in (('mountains_real',1.15),('forest_real',1.75)):
         for i in range(1,len(arr)): b=~m[i]&~up[i]; arr[i][b]=arr[i-1][b]
     u8=lambda x:(np.clip(x,0,1)*255+.5).astype(np.uint8)
     d=np.log(np.maximum(o[...,7:8],100)/100)/np.log(1000)
-    Image.fromarray(u8(np.concatenate([s,a],-1))).save(os.path.join(sys.argv[2], k+'_colour.png'))
+    Image.fromarray(u8(np.concatenate([s,a],-1))).save(os.path.join(sys.argv[2], k+'_colour.webp'), quality=94, alpha_quality=100, method=6, exact=True)
     q=np.concatenate([o[...,4:7]*.5+.5,d],-1); q=q[:len(q)//2*2]; q=q.reshape(len(q)//2,2,-1,2,4).mean((1,3))
-    Image.fromarray(u8(q)).save(os.path.join(sys.argv[2], k+'_shape.png'))
+    Image.fromarray(u8(q)).save(os.path.join(sys.argv[2], k+'_shape.webp'), lossless=True, quality=100, method=6, exact=True)
