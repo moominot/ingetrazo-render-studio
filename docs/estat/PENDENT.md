@@ -1,12 +1,12 @@
 # Estat i feina pendent (totes les extensions)
 
-Actualitzat el 22-12-2026 (Render Studio 0.38.0 i Biblioteca 0.10.0 publicades el 22-12-2026; algunes seccions de més avall són d'abans i cal comprovar-les al codi). Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
+Actualitzat el 24-12-2026 (Render Studio 0.39.0 publicada el 24-12-2026 i Biblioteca 0.10.0 el 22-12-2026; algunes seccions de més avall són d'abans i cal comprovar-les al codi). Aquest és el document **mestre**; si tanqueu o obriu alguna cosa, poseu-ho aquí al dia.
 
 ## Les extensions
 
 | Extensió | Carpeta | Repositori | Versió publicada |
 |---|---|---|---|
-| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.38.0 (22-12-2026) |
+| Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.39.0 (24-12-2026) |
 | Render Studio 360 Tour | `visita_virtual/` | `moominot/ingetrazo-render-studio-tour` | 0.5.0 |
 | Render Studio Library | `asset_manager/` | `moominot/ingetrazo-skp-dc-import` | 0.10.0 (22-12-2026) |
 | Components dinàmics | `dc_tools/` | el mateix | 0.3.9 |
@@ -24,7 +24,7 @@ Cada llum nova és un component del dibuix (`light_object.py`) i la forma IES es
 
 - Provar-ho a mà a Windows i amb un model gran: moure una llum amb l'eina d'IngeTrazo torna a exportar el model a la vista prèvia (no s'ha mesurat).
 - Una llum d'àrea posada **sobre un altre objecte** no gira el seu rectangle quan l'objecte gira al voltant de l'eix de la llum (ja era així; s'ha deixat perquè els dibuixos desats no canviïn).
-- Els textos nous només són en català i castellà.
+- Textos nous: als 20 idiomes des de la 0.39.0 (traducció automàtica).
 
 ## Render Studio dins IngeTrazo
 
