@@ -171,6 +171,7 @@ def cut(done, total, what):
 run.progress.connect(cut)
 wait(win, results)
 kept = len(list(run.frames_dir.glob("frame-*.png")))
+ok(not win.folder_btn.isVisibleTo(win), "cancelled: no folder to open")
 ok(results and results[0][0] == "cancelled" and kept == 3, f"cancelled, with the frames rendered kept ({results}, {kept})")
 ok(not (out / "tour-2.mp4").exists(), "…and no video")
 log.unlink()
@@ -351,6 +352,21 @@ ok(panel.settings_dict() == held and json.dumps(app.document_data({}), sort_keys
    and not panel._batch and not panel._preparing, "panel, drawing and view as they were")
 tab.sun_moves.setChecked(False); tab.clouds.setChecked(False)
 panel.check_blender = found
+
+# -- when it is ready ------------------------------------------------------------------------
+opened = []
+V.open_folder = lambda path: opened.append(path) or True
+results.clear()
+win = panel.render_video()
+while win.run is None: qa.processEvents()
+win.run.finished.connect(lambda how, what: results.append((how, what)))
+ok(not win.folder_btn.isVisibleTo(win), "nothing to open while it is being made")
+win.hide()
+wait(win, results)
+ok(win.isVisible() and win.folder_btn.isVisibleTo(win) and "ready" in win.paused.text() and not win.bar.isVisibleTo(win) and not win.go_btn.isVisibleTo(win),
+   "ready: the window comes back if it was hidden, says so and offers the folder")
+win.folder_btn.click()
+ok(results[0][0] == "done" and opened == [results[0][1]] and Path(opened[0]).is_file(), f"«Open the folder» shows the video ({opened})")
 
 # -- how long it will take --------------------------------------------------------------------
 ok(not win.go_btn.isVisibleTo(win), "a short video asks nothing")

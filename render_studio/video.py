@@ -32,8 +32,8 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPalette, QPen
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import bulk_render, icons, labels_above, output, presets, settings_store, view_camera, wheel_guard
@@ -252,6 +252,15 @@ def video_settings(base: dict, view) -> dict:
     """What the panel holds to make the video: the look saved with its first scene, with the engine and the quality chosen in the
     panel now (``base``). They say how long to spend on it, not how it looks."""
     return {**bulk_render.scene_settings(base, view), "engine": base["engine"], "quality": base["quality"]}
+
+
+def open_folder(path) -> bool:
+    """The system's file window, with the video chosen in it where IngeTrazo can do that."""
+    try:
+        from core.desktop_open import reveal_in_folder
+        return bool(reveal_in_folder(path))
+    except ImportError:                                  # an IngeTrazo without it: the folder alone
+        return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent))))
 
 
 class VideoRun(QObject):
@@ -733,7 +742,7 @@ class VideoDialog(QDialog):
         self.setWindowTitle(tr("Render Studio — video"))
         self.resize(460, 150)
         lay = QVBoxLayout(self)
-        self.paused = QLabel("")                     # shown only while it waits for an answer
+        self.paused = QLabel("")                     # what matters, in big: how long it will take, or that it is ready
         self.paused.setWordWrap(True)
         self.paused.setStyleSheet("font-weight: bold; font-size: 16px;")
         self.paused.hide()
@@ -754,13 +763,21 @@ class VideoDialog(QDialog):
         self.go_btn = QPushButton("Continue")
         self.go_btn.setAutoDefault(False)
         self.go_btn.clicked.connect(self._go_on)
+        self.folder_btn = QPushButton("Open the folder")
+        self.folder_btn.setAutoDefault(False)
+        self.folder_btn.clicked.connect(self._open_folder)
+        self.folder_btn.hide()
+        self._made = ""                              # the last video made
         accent = icons._accent()                     # the one that matters, tinted (as in the preview window's bar)
-        self.go_btn.setStyleSheet(
+        tinted = (
             "QPushButton {{ font-weight: bold; padding: 5px 16px; border-radius: 4px; background: rgba({0}, {1}, {2}, 90);"
             " border: 1px solid rgb({0}, {1}, {2}); }} QPushButton:hover {{ background: rgba({0}, {1}, {2}, 140); }}".format(
                 accent.red(), accent.green(), accent.blue()))
+        self.go_btn.setStyleSheet(tinted)
+        self.folder_btn.setStyleSheet(tinted)
         self.go_btn.hide()
         row.addWidget(self.go_btn)
+        row.addWidget(self.folder_btn)
         self.close_btn = QPushButton("Close")
         self.close_btn.setAutoDefault(False)
         self.close_btn.clicked.connect(self._close_or_cancel)
@@ -804,6 +821,7 @@ class VideoDialog(QDialog):
         """The window as a question, or not. Asking, nothing in it says that work goes on: no bar, no spinner."""
         self.paused.setVisible(on)
         self.go_btn.setVisible(on)
+        self.folder_btn.hide()
         if on:
             self.bar.hide()
             self.spinner.hide()
@@ -854,22 +872,33 @@ class VideoDialog(QDialog):
         run, self.run = self.run, None
         self._asking(False)
         self.spinner.hide()
-        self.bar.setVisible(how == "done")
+        self.bar.hide()
         if self.windowModality() != Qt.NonModal:
             self._show_as(Qt.NonModal)
         self.close_btn.setText(tr("Close"))
         if how == "done":
             text = tr("Saved: {path}", path=what)
-            self.bar.setRange(0, 1)
-            self.bar.setValue(1)
+            self._made = what
+            self.paused.setText(tr("The video is ready"))
+            self.paused.show()
+            self.folder_btn.show()
         elif how == "cancelled":
             text = tr("Cancelled. The frames already rendered are kept: ask for the video again to go on.")
         else:
             text = what
         self.status.setText(text)
         self.panel._set_status(text)
+        if how == "done":                             # (it comes back if it was hidden, without taking the keyboard)
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            self.show()
+            self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+            QApplication.alert(self)
         if run is not None:
             run.deleteLater()
+
+    def _open_folder(self) -> None:
+        if not open_folder(self._made):
+            self.panel._set_status(tr("The folder could not be opened."))
 
     def _close_or_cancel(self) -> None:
         if self.run is None:

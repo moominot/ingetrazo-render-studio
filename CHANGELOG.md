@@ -13,6 +13,7 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 - **Video, the engine and the quality:** the ones chosen in the panel, not the ones the first scene was saved with. The look is still that scene's.
 - **Video, the pause before a long one:** a turning wheel, not a bar, while the first frames tell how long it will take; then a short question
   with the time and *Continue* highlighted, and nothing that looks like work going on. The panel says it is paused too.
+- **Video, when it is ready:** its window says so and offers *Open the folder*, with the video chosen in it.
 
 ## 0.39.0
 
