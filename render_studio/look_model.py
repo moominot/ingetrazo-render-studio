@@ -15,7 +15,7 @@ PASS_THROUGH = ("section", "output")
 _GROUND_LOOK = {"ground.type": "type", "ground.colour": "color", "ground.roughness": "roughness", "ground.offset": "offset",
                 "ground.radius": "ground_radius", "ground.grass_radius": "grass_radius", "fog.ground_haze": "haze"}
 _SKYLINE = {"skyline.type": "type", "skyline.height": "height", "skyline.distance": "distance", "skyline.seed": "seed",
-            "skyline.colour": "color"}
+            "skyline.colour": "color", "skyline.turn": "turn"}
 _SHADOWS = {"shadows.draw": "draw", "shadows.colour": "color", "shadows.opacity": "opacity", "shadows.spacing": "spacing",
             "shadows.angle": "angle"}
 

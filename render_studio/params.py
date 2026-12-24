@@ -112,7 +112,9 @@ def _build() -> tuple:
     ground = ("ground.on", (True,))
     custom_ground = ("ground.type", ("custom",))       # (and the ground on: ``applies`` follows the chain)
     textured = ("finish.texture", ("paper", "rough", "canvas", "image"))
-    skyline = ("skyline.type", ("mountains", "hills", "forest", "city"))
+    skyline = ("skyline.type", tuple(presets.SKYLINE_TYPES))
+    drawn = ("skyline.type", presets.SKYLINE_DRAWN)
+    pictured = ("skyline.type", tuple(presets.SKYLINE_PICTURES))
     return (
         # -- Main
         Param("ambient.look", "main", "ambient", "Look", "choice", "clear", choices=tuple(presets.ORDER), simple=True),
@@ -243,9 +245,10 @@ def _build() -> tuple:
         # -- Environment: the far skyline
         Param("skyline.type", "environment", "horizon", "Skyline", "choice", sk["type"], choices=("",) + tuple(presets.SKYLINE_TYPES), simple=True),
         Param("skyline.height", "environment", "horizon", "Peak height", "number", sk["height"], 0.5, 20.0, when=skyline, simple=True),
-        Param("skyline.distance", "environment", "horizon", "Distance", "number", sk["distance"], 0.0, 20000.0, when=skyline),
-        Param("skyline.seed", "environment", "horizon", "Shape", "int", sk["seed"], 0, 9999, when=skyline),
-        Param("skyline.colour", "environment", "horizon", "Colour", "colour", None, when=skyline, optional=True, colour_space="linear"),
+        Param("skyline.distance", "environment", "horizon", "Distance", "number", sk["distance"], 0.0, 20000.0, when=drawn),
+        Param("skyline.seed", "environment", "horizon", "Shape", "int", sk["seed"], 0, 9999, when=drawn),
+        Param("skyline.colour", "environment", "horizon", "Colour", "colour", None, when=drawn, optional=True, colour_space="linear"),
+        Param("skyline.turn", "environment", "horizon", "Rotation", "number", sk["turn"], 0.0, 360.0, when=pictured, simple=True),
         # -- Environment: the air
         _slider("fog", "environment", "fog", "fog.amount", simple=True),
         _slider("fog_start", "environment", "fog", "fog.start"),

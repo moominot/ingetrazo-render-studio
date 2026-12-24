@@ -4,6 +4,11 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **Realistic mountains and forest** (*Environment ▸ Horizon ▸ Skyline*), beside the ones there were: pictures all round with no sky of their own. The
+  look's sky and clouds show above them, and its sun and sky light them, so they follow the hour, the golden hour and the night. **Rotation** chooses
+  which part is behind the model.
+- **360° pictures with the sky cut out:** a PNG whose sky is transparent shows the look's sky and clouds there, and the look lights both the model and
+  the picture. Until now the transparent part came out as the picture had it underneath, usually black.
 - **Grass in the live preview:** moving the view over a lawn is several times faster with EEVEE, and over the generated ground's grass with Cycles
   too (600 000 tufts of the model: 557 to 128 ms a picture on an RTX 5070 Ti), and it no longer waits for the draft. The lawn is loaded once as one mesh, as the model's was already in Cycles, when it
   fits in the graphics card. The final render is not changed.
