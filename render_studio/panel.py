@@ -3408,9 +3408,9 @@ class StudioPanel(QWidget):
 
     def line_geometry(self, notes: list | None = None):
         """The lines and faces the outlines are drawn from: what Blender renders. The 3D view's own geometry (fast: it is kept ready)
-        when the model is rendered as it is drawn; else the scene walked with what the render leaves out of the model file left out
-        (the stand-in of every proxy whose original is found, a light's symbol, objects hidden inside others) and the proxies'
-        originals put where their stand-ins are (None: the 3D view's)."""
+        when the model is rendered as it is drawn; else without what the render leaves out of the model file (the stand-in of every proxy whose
+        original is found, a light's symbol) and with the proxies' originals put where their stand-ins are (None: the 3D view's as it
+        is). An IngeTrazo whose view cannot leave something out has its scene walked, which is slow on a big model."""
         from . import outlines
         scene = self.app.viewport.scene
         try:
@@ -3432,10 +3432,14 @@ class StudioPanel(QWidget):
             if notes is not None:
                 notes.append("no proxies, symbols or nested hidden: the 3D view's own geometry")
             return None
-        with proxies.left_out(placed + symbols), visibility.hidden_left_out(scene):
-            base = outlines.scene_geometry(scene)
+        base = outlines.view_geometry_without(self.app.viewport, placed + symbols)
+        how = "the 3D view's own geometry without what the render leaves out"
+        if base is None:
+            how = "scene walked"
+            with proxies.left_out(placed + symbols), visibility.hidden_left_out(scene):
+                base = outlines.scene_geometry(scene)
         if notes is not None:
-            notes.append(f"scene walked: proxies placed {len(placed)}, light symbols {len(symbols)}, nested hidden {nested}; "
+            notes.append(f"{how}: proxies placed {len(placed)}, light symbols {len(symbols)}, nested hidden {nested}; "
                          f"base {[len(x) for x in base]}, originals {None if extra is None else [len(x) for x in extra]}")
         return outlines.merged([base, extra])
 
@@ -3483,6 +3487,26 @@ class StudioPanel(QWidget):
         return dict(style, cut={"on": bool(opts.get("outline", True)), "color": list(opts.get("outline_color") or (0.05, 0.05, 0.05)),
                                 "width": float(opts.get("outline_width", 2.4)), "cap": bool(opts.get("cap", True)), "srgb": True, "hand": float(opts.get("outline_hand", 0.0)), "opacity": float(opts.get("outline_opacity", 1.0))})
 
+    def _line_set_key(self, camera, width: int, height: int, cut, through_glass: bool):
+        """All that the lines of a view depend on: the model, what of it is shown, hidden or cut, the proxies' files, the camera and the
+        size. The style is not: it is put on them afterwards. None when it cannot be told (they are found again)."""
+        from . import outlines
+        try:
+            scene = self.app.scene
+            files = []
+            for g in proxies.shown_proxies(scene):
+                src = proxies.original_file(proxies.info_of(g), self.doc_path())
+                st = src.stat() if src is not None and src.is_file() else None
+                files.append((id(g), str(src), st and (st.st_size, st.st_mtime_ns)))
+            return (self.live_model_key(), getattr(scene, "shown_version", 0), tuple(files), tuple(id(g) for g in studio_lights.symbols_out_of_render(scene)),
+                    tuple((ly.name, ly.visible, ly.locked) for ly in getattr(scene, "layers", ())),
+                    tuple(tuple(float(v) for v in part) for plane in outlines.cut_planes(scene) for part in plane),
+                    bool(cut and cut.get("on")), bool(cut.get("cap", True)) if cut else True, through_glass,
+                    tuple(camera.view_matrix().data()), tuple(camera.projection_matrix().data()), bool(camera.perspective), width, height)
+        except Exception:  # noqa: BLE001
+            _log.exception("outlines not kept")
+            return None
+
     def line_set(self, camera, width: int, height: int):
         """The outlines of the style as vectors for the FINAL picture (outlines.LineSet and the controls' starting style), or None. The
         render window draws them over the picture and lets them be restyled instantly; saving puts them in it."""
@@ -3490,10 +3514,15 @@ class StudioPanel(QWidget):
         style = self.style_with_cut(settings_store.style(self.style_settings()))
         if not outlines.wanted(style):
             return None
+        cut = outlines.cut_of(style)
+        key = self._line_set_key(camera or self.app.viewport.camera, int(width), int(height), cut, bool(style.get("through_glass", True)))
+        kept = getattr(self, "_line_set_kept", None)
+        if key is not None and kept is not None and kept[0] == key:
+            return kept[1], outlines.window_style(style)       # the same view of the same model: only the style may differ
+        self._line_set_kept = None
         self._set_status(tr("Drawing the outlines…"))
         QApplication.processEvents()
         notes: list = []
-        cut = outlines.cut_of(style)
         try:
             geom = self.line_geometry(notes)
         except Exception as exc:  # noqa: BLE001 - the 3D view's geometry
@@ -3507,6 +3536,8 @@ class StudioPanel(QWidget):
         except Exception:  # noqa: BLE001 - a render is never lost over its lines
             _log.exception("outlines not drawn")
             return None
+        if key is not None and lines is not None:
+            self._line_set_kept = (key, lines)
         try:
             Path(self.work).mkdir(parents=True, exist_ok=True)
             (Path(self.work) / "lines.txt").write_text(chr(10).join(notes) + chr(10), encoding="utf-8")

@@ -282,19 +282,31 @@ def glass_triangles(scene):
     or the face's; see :func:`_face_opacity`), in world space, with how opaque each is. Only those faces are turned into triangles, and a
     placement is looked at through its prototype, so a model with no glass costs one scan of its faces. None when there is none."""
     from core.group import iter_placements, np_affine
-    tris, ops = [], []
+    tris, ops, panes = [], [], {}
+
+    def panes_of(mesh, paint):
+        """The mesh's own glass, untransformed: the same for all its placements of the same paint."""
+        key = (id(mesh), paint.get("opacity") if isinstance(paint, dict) else None)
+        if key not in panes:
+            t, o = [], []
+            for f in mesh.faces:
+                op = _face_opacity(f, scene, paint)
+                if op < GLASS_BELOW and not scene.entity_hidden(f):
+                    for tri in f.triangulate():
+                        t.append([(p.x(), p.y(), p.z()) for p in tri])
+                        o.append(op)
+            panes[key] = np.asarray(t, dtype=np.float64).reshape(-1, 3, 3), np.asarray(o, dtype=np.float64)
+        return panes[key]
 
     def eat(mesh, m, paint):
-        mine = [(f, o) for f in mesh.faces for o in (_face_opacity(f, scene, paint),) if o < GLASS_BELOW
-                and not scene.entity_hidden(f)]
-        if not mine:
+        t, o = panes_of(mesh, paint)
+        if not len(t):
             return
-        rot, trans = np_affine(m) if m is not None else (None, None)
-        for f, o in mine:
-            for a, b, c in f.triangulate():
-                t = np.array([(a.x(), a.y(), a.z()), (b.x(), b.y(), b.z()), (c.x(), c.y(), c.z())], dtype=np.float64)
-                tris.append(t @ rot.T + trans if rot is not None else t)
-                ops.append(o)
+        if m is not None:
+            rot, trans = np_affine(m)
+            t = t @ rot.T + trans
+        tris.append(t)
+        ops.append(o)
     try:
         eat(scene.loose_mesh, None, None)
         for g in scene.groups:
@@ -305,7 +317,7 @@ def glass_triangles(scene):
     except Exception:  # noqa: BLE001 - no glass known: the lines are drawn as before
         _log.exception("glass for the outlines not read")
         return None
-    return (np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3), np.asarray(ops, dtype=np.float64)) if tris else None
+    return (np.concatenate(tris), np.concatenate(ops)) if tris else None
 
 
 def _is_glass(tris, glass_tris, cell: float | None = None):
@@ -396,6 +408,30 @@ def scene_geometry(scene):
     """The scene's own lines and faces (public name of :func:`_from_scene`): what the render sees once the proxies' stand-ins, the light
     symbols and the hidden objects are left out (the caller holds those contexts while this walks the scene)."""
     return _from_scene(scene)
+
+
+def view_geometry_without(viewport, groups):
+    """The 3D view's own lines and faces without ``groups`` (placements, nested ones too): each placement lends the arrays the view
+    keeps, so it takes a moment where the walk of :func:`scene_geometry` takes minutes and many gigabytes on a big model. What the view does not
+    draw is out of it already. None when this IngeTrazo has no such reading: the scene is walked."""
+    fn = getattr(viewport, "hlr_geometry_now", None)
+    if not callable(fn):
+        return None
+    from . import proxies
+
+    def forget():                                       # (the view keeps its list of placements, each as hidden or shown)
+        if hasattr(viewport, "_placements_memo"):
+            viewport._placements_memo = None
+    try:
+        with proxies.left_out(groups):
+            forget()
+            geom = fn()
+        return tuple(np.asarray(a, dtype=np.float64) for a in geom[:4])
+    except Exception:  # noqa: BLE001 - never stops a render: the scene is walked
+        _log.exception("the 3D view's lines not read")
+        return None
+    finally:
+        forget()
 
 
 def transformed(geom, matrix_rows):
