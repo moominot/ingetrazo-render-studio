@@ -346,6 +346,10 @@ def lost_text(lost) -> str:
 EXPERT_TIP = ("Expert mode: opens the scene, as Render would make it, in a Blender with its own window to work in it. The file is saved "
               "first; nothing is rendered.")
 
+#: What a video that goes into the night takes from the Night look (studio_scene.add_night, move_sun).
+NIGHT_KEYS = ("exposure_target", "exposure_white", "exposure_max", "exposure_bias", "white_balance", "saturation", "bloom", "vignette",
+              "stars", "moon_scale", "clouds", "cloud_scale", "cloud_brightness", "cloud_seed")
+
 
 def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, *,
                      engine: str, quality: int, width: int, height: int, ground: bool = True,
@@ -357,7 +361,7 @@ def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, 
                      output: dict | None = None, doc_path=None, section_opts: dict | None = None,
                      progress=None, viewport=None, flat: dict | None = None, shadows: dict | None = None,
                      fine: dict | None = None, delta: dict | None = None, model_token: int | None = None,
-                     walkers: bool = False):
+                     walkers: bool = False, night_too: bool = False):
     """Export the model (IngeTrazo's own job writer) and add the look (and
     the 360° background, if any). ``serve``: Blender builds the scene and then
     waits for cameras on its input (the live view). ``live``: a draft scene
@@ -399,6 +403,10 @@ def write_studio_job(scene, camera, work: Path, preset_key: str, sliders: dict, 
     block = apply_fine(block, fine)
     block = presets.apply_sliders(block, sliders)
     block = apply_fine_light(block, fine, sliders, preset_key)       # (after the sliders: the warmth adds to a balance set here)
+    if night_too and preset_key in presets.NIGHT_WHEN_SUN_SET:         # a video whose sun sets: the night it goes into
+        night = presets.apply_sliders(apply_fine(presets.studio("night")[0], fine), sliders)
+        night = apply_fine_light(night, fine, sliders, "night")
+        block["night_look"] = {k: night[k] for k in NIGHT_KEYS if k in night}
     block = drawing_fog.apply(block, scene)           # the drawing's own fog (IngeTrazo 0.6.3), when it has one
     try:
         materials = mats.with_detected(scene, materials)     # «Gespa» grows grass, «Aigua» ripples

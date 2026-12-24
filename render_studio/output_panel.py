@@ -313,7 +313,7 @@ class OutputTab(QWidget):
         self.sun_moves = QCheckBox("Sun movement")
         self.sun_moves.setToolTip("When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the "
                                   "sky go from each one's to the next one's while the camera glides. Unticked, the whole video has "
-                                  "the first scene's hour. If the sun sets on the way it gets dark, without stars or moon.")
+                                  "the first scene's hour. If the sun sets on the way, night falls, with its stars and its moonlight.")
         self.sun_moves.setChecked(str(st.value(_SETTINGS + "video_sun", "false")).lower() == "true")
         self.sun_moves.toggled.connect(self._sun_chosen)
         vb.addWidget(self.sun_moves)

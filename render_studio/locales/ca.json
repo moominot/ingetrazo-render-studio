@@ -1487,7 +1487,7 @@
 "The sky of the first ticked scene has no clouds.": "El cel de la primera escena marcada no té núvols.",
 "no cloud movement": "sense moviment de núvols",
 "Sun movement": "Moviment del sol",
-"When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the sky go from each one's to the next one's while the camera glides. Unticked, the whole video has the first scene's hour. If the sun sets on the way it gets dark, without stars or moon.": "Si les escenes marcades tenen hores o dates diferents, el sol, les ombres i el color del cel passen de les d'una a les de la següent mentre la càmera es mou. Sense marcar, tot el vídeo té l'hora de la primera escena. Si el sol es pon pel camí es fa fosc, sense estrelles ni lluna.",
+"When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the sky go from each one's to the next one's while the camera glides. Unticked, the whole video has the first scene's hour. If the sun sets on the way, night falls, with its stars and its moonlight.": "Si les escenes marcades tenen hores o dates diferents, el sol, les ombres i el color del cel passen de les d'una a les de la següent mentre la càmera es mou. Sense marcar, tot el vídeo té l'hora de la primera escena. Si el sol es pon pel camí es fa de nit, amb les estrelles i la llum de la lluna.",
 "The first ticked scene has no sun to move: it is a night, or its 360° background lights it.": "La primera escena marcada no té cap sol per moure: és de nit o la il·lumina el fons 360°.",
 "The ticked scenes all have the same date and hour.": "Totes les escenes marcades tenen la mateixa data i hora.",
 "Open the video in Blender…": "Obrir el vídeo al Blender…",

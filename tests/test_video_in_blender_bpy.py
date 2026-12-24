@@ -1,7 +1,7 @@
 """The video opened in Blender, with the `bpy` module: the saved .blend, read again with nothing of ours loaded, has at every frame the
 camera, the sun, the sky, the clouds, the water, the people and the exposure that Render Studio's own video has, and Blender's Render Animation
 makes the video.
-Skipped without `bpy`. argv: [render-studio repo] [cycles|eevee]; INGETRAZO_RENDER_SCENE: IngeTrazo's render_scene.py"""
+Skipped without `bpy`. argv: [render-studio repo] [cycles|eevee] [night: the sun sets and it ends in the night]; INGETRAZO_RENDER_SCENE: IngeTrazo's render_scene.py"""
 import json, math, os, shutil, sys, tempfile
 try:
     import bpy
@@ -10,6 +10,7 @@ except ImportError:
 import numpy as np
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = sys.argv[2] if len(sys.argv) > 2 else "cycles"
+NIGHT = "night" in sys.argv[3:]
 sys.path.insert(0, REPO)
 RENDER_SCENE = os.environ.get("INGETRAZO_RENDER_SCENE", "/home/user/ingetrazo/resources/blender/render_scene.py")
 work = tempfile.mkdtemp()
@@ -59,7 +60,7 @@ def camera(u):                                              # round the house, p
             "perspective": True, "near": 0.1, "far": 5000.0, "frame_shift": [0.0, 0.1 * u]}
 def frame(i):
     u = max(0.0, min(1.0, (i - 6) / 12))                    # still, a glide, still
-    day = lambda v: toward(50 - 38 * v, 120 + 110 * v)      # (past due south)
+    day = lambda v: toward(50 - (75 if NIGHT else 38) * v, 120 + 110 * v)      # (past due south)
     k = min(1, int(u * 2)); f = u * 2 - k
     return {"camera": camera(u), "sun": {"toward": day(u), "metered": [[s, day(j / 2)] for s, j in ((1 - f, k), (f, k + 1)) if s > 1e-6]},
             "people_time": i / FPS, "water_time": i / FPS, "cloud_drift": [0.05 * i / FPS, 0.01 * i / FPS, 0.02 * i / FPS]}
@@ -69,6 +70,9 @@ def job():
     from render_studio import presets
     block, ambience = presets.studio("clear")
     block["clouds"], block["dof"], block["bloom"], block["highlights"] = 0.4, 0.5, 0.2, 0.5
+    if NIGHT:
+        from render_studio.panel import NIGHT_KEYS
+        block["night_look"] = {k: v for k, v in presets.studio("night")[0].items() if k in NIGHT_KEYS}
     block["materials"] = {"Pool": {"type": "water", "bump": 0.3, "waves": 0.5}}
     block["skyline"], block["landscapes"] = {"type": "mountains_real", "height": 8.0}, os.path.join(REPO, "render_studio", "landscapes")
     block["walkers"] = [{"glb": os.path.join(work, "walker.glb"), "name": "Post", "start": 0.0, "path": [[-6, -9, 0], [6, -9, 0]],
@@ -100,6 +104,10 @@ def state(scene):
     out["lens"] = np.array([cam.lens, cam.shift_y, cam.dof.focus_distance, cam.dof.aperture_fstop])
     out["sun"] = np.array([bpy.data.objects["IngeTrazo sun"].data.energy, *bpy.data.objects["IngeTrazo sun"].data.color])
     out["exposure"] = np.array([scene.view_settings.exposure])
+    out["white balance"] = np.array([scene.view_settings.white_balance_temperature])
+    moon = bpy.data.objects.get("IngeTrazo moon")
+    if moon is not None:
+        out["moon"] = np.array([moon.data.energy, moon.hide_render, bpy.data.objects["IngeTrazo sun"].hide_render])
     trees = {"world": scene.world.node_tree, "comp": ns["compositor_of"](scene), **{m.name: m.node_tree for m in bpy.data.materials if m.node_tree}}
     for name, tree in trees.items():
         for n in tree.nodes:
@@ -132,8 +140,14 @@ def serve_frames():
 want, shots = serve_frames()
 
 # -- the .blend --------------------------------------------------------------------------------------
-scene, _figures = ns["build"](job())
-ns["expert_open"](scene, job())
+# (as in a Blender that translates the names of what is new; the `bpy` module has no translations to see it with)
+view = bpy.context.preferences.view
+view.use_translate_new_dataname = True
+with ns["english_names"]():
+    ok(not view.use_translate_new_dataname, "while it is made, the names are the English ones")
+    scene, _figures = ns["build"](job())
+    ns["expert_open"](scene, job())
+ok(view.use_translate_new_dataname, "the preference is left as it was")
 bpy.ops.wm.open_mainfile(filepath=os.path.join(work, "scene.blend"))
 scene = bpy.context.scene
 ok((scene.frame_start, scene.frame_end, scene.render.fps) == (1, N, FPS), f"the timeline is the video's ({scene.frame_start}–{scene.frame_end}, {scene.render.fps})")
