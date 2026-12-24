@@ -1472,5 +1472,16 @@
 "There is nothing of the model there. Click on something else.": "Aquí no hi ha res del model. Clica una altra cosa.",
 "This picture cannot say which material is there. Pick it in the 3D view.": "En aquesta imatge no es pot saber quin material hi ha. Tria'l a la vista 3D.",
 "Click the preview to choose its material here.": "Clica la vista prèvia per triar-ne aquí el material.",
-"Click a face or an object, in the 3D view or in the preview, to choose its material here.": "Clica una cara o un objecte, a la vista 3D o a la vista prèvia, per triar-ne aquí el material."
+"Click a face or an object, in the 3D view or in the preview, to choose its material here.": "Clica una cara o un objecte, a la vista 3D o a la vista prèvia, per triar-ne aquí el material.",
+"Cloud movement": "Moviment dels núvols",
+"The wind carries the clouds of the sky across the video, and they change shape on the way. Every frame is then rendered, pauses too, so it takes longer. Not with a 360° background or a fixed picture, which have a sky of their own.": "El vent mou els núvols del cel durant el vídeo, i van canviant de forma. Llavors es renderitzen tots els fotogrames, també els de les pauses, i tarda més. No funciona amb un fons 360° ni amb una imatge fixa, que ja porten el seu cel.",
+"Cloud speed": "Velocitat dels núvols",
+"Slow": "Lenta",
+"Slow is already quicker than most real skies, so that it shows in a few seconds; fast is a time-lapse.": "La lenta ja és més ràpida que la majoria de cels reals, perquè es noti en pocs segons; la ràpida és com un vídeo accelerat.",
+"The sky of the first ticked scene has no clouds.": "El cel de la primera escena marcada no té núvols.",
+"no cloud movement": "sense moviment de núvols",
+"Sun movement": "Moviment del sol",
+"When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the sky go from each one's to the next one's while the camera glides. Unticked, the whole video has the first scene's hour. If the sun sets on the way it gets dark, without stars or moon.": "Si les escenes marcades tenen hores o dates diferents, el sol, les ombres i el color del cel passen de les d'una a les de la següent mentre la càmera es mou. Sense marcar, tot el vídeo té l'hora de la primera escena. Si el sol es pon pel camí es fa fosc, sense estrelles ni lluna.",
+"The first ticked scene has no sun to move: it is a night, or its 360° background lights it.": "La primera escena marcada no té cap sol per moure: és de nit o la il·lumina el fons 360°.",
+"The ticked scenes all have the same date and hour.": "Totes les escenes marcades tenen la mateixa data i hora."
 }

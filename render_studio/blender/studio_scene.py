@@ -89,6 +89,36 @@ def cloud_gloom(coverage):
     return max(0.0, min(1.0, (float(coverage) - 0.45) / 0.45))
 
 
+#: The noise the clouds are made of, in the world's nodes (moved by :func:`move_clouds`).
+CLOUD_NOISE = "rs_clouds_noise"
+
+
+def _cloud_tint(tint, gloom):
+    """The clouds' colour: grey clouds are not warm or blue."""
+    grey = sum(tint) / 3.0
+    return tuple(c + (grey - c) * gloom for c in tint)
+
+
+def move_clouds(scene, drift):
+    """The clouds carried by the wind, for a frame of a video: ``drift`` = (x, y, change), in heights of the cloud ceiling
+    since the first frame; ``change`` moves through the noise's depth, so they also change shape on the way. (0, 0, 0) is the
+    sky of the still picture. Only the clouds: the sky, its stars and its light stay. Returns False when the sky has none."""
+    nodes = scene.world.node_tree.nodes if scene.world is not None and scene.world.node_tree else None
+    noise = nodes.get(CLOUD_NOISE) if nodes is not None else None
+    if noise is None:
+        return False
+    links = scene.world.node_tree.links
+    wind = nodes.get("rs_clouds_wind")
+    if wind is None:
+        wind = nodes.new("ShaderNodeVectorMath")
+        wind.name, wind.operation = "rs_clouds_wind", "ADD"
+        links.new(noise.inputs["Vector"].links[0].from_socket, wind.inputs[0])
+        links.new(wind.outputs["Vector"], noise.inputs["Vector"])
+    x, y, change = (float(v) for v in drift)
+    wind.inputs[1].default_value = (-x, -y, change)          # (what is looked up goes back, so what is seen goes forward)
+    return True
+
+
 def add_clouds(scene, coverage, scale=1.0, brightness=1.0, seed=0.0, tint=(1.0, 1.0, 1.03), gloom=None):
     """A cloud layer over whatever the world's Background shows: noise on a
     flat ceiling seen from below, thresholded by ``coverage`` (0 clear … 1
@@ -131,6 +161,7 @@ def add_clouds(scene, coverage, scale=1.0, brightness=1.0, seed=0.0, tint=(1.0, 
     links.new(ux.outputs[0], comb.inputs["X"]); links.new(uy.outputs[0], comb.inputs["Y"])
     comb.inputs["Z"].default_value = seed
     noise = nodes.new("ShaderNodeTexNoise")
+    noise.name = CLOUD_NOISE
     links.new(comb.outputs["Vector"], noise.inputs["Vector"])
     noise.inputs["Scale"].default_value = 0.55 * scale
     for name, value in (("Detail", 12.0), ("Roughness", 0.58), ("Lacunarity", 2.1)):
@@ -158,13 +189,15 @@ def add_clouds(scene, coverage, scale=1.0, brightness=1.0, seed=0.0, tint=(1.0, 
     links.new(noise.outputs["Fac"], shade.inputs["Value"])
     # In the sky's units: the physical sky is bright with a small Strength.
     level = nodes.new("ShaderNodeMath"); level.operation = "MULTIPLY"
+    level.name = "rs_clouds_level"
     level.inputs[1].default_value = brightness * (40.0 if sky_strength < 0.5 else 1.1) * (1.0 - 0.62 * gloom)
     links.new(shade.outputs["Result"], level.inputs[0])
     cloud_col = nodes.new("ShaderNodeCombineColor")
-    grey = sum(tint) / 3.0
-    tint = tuple(c + (grey - c) * gloom for c in tint)                # grey clouds are not warm or blue
+    level["rs_full"], level["rs_gloom"] = level.inputs[1].default_value, gloom       # (what move_sun starts from)
+    tint = _cloud_tint(tint, gloom)
     for ch, k in zip(("Red", "Green", "Blue"), tint):
         m = nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"; m.inputs[1].default_value = k
+        m.name = "rs_clouds_" + ch
         links.new(level.outputs[0], m.inputs[0]); links.new(m.outputs[0], cloud_col.inputs[ch])
     mix = nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
     links.new(mask.outputs[0], mix.inputs["Factor"])
@@ -1547,7 +1580,12 @@ def landscape_colour(scene, nodes, links, direction, land, foot=False):
         toward = tuple(ob.rotation_euler.to_matrix() @ Vector((0.0, 0.0, 1.0)))
         full = tuple(float(c) * ob.data.energy / math.pi for c in ob.data.color)
         facing = PHOTO_SUN if normal is None else n.math("MAXIMUM", n.vec("DOT_PRODUCT", normal, toward), 0.0)
-        light = n.vec("ADD", light, n.vec("SCALE", full, facing))
+        share = n.vec("SCALE", full, facing)
+        if ob.name == "IngeTrazo sun":                     # (so that it follows a sun that moves: see move_sun)
+            share.node["rs_sun"] = "light"
+            if hasattr(facing, "is_output"):
+                facing.node.inputs[0].links[0].from_node["rs_sun"] = "toward"
+        light = n.vec("ADD", light, share)
     lit = n.vec("SCALE", n.vec("MULTIPLY", colour, light), land["strength"])
     if away is not None:
         metres = n.math("MULTIPLY", n.math("POWER", 1000.0, away), 100.0)
@@ -5131,6 +5169,147 @@ def _patch_names(job):
     return names
 
 
+# ---- a sun that moves (a video) ----------------------------------------------------------------------------------------------
+#
+# In a video whose scenes have different hours the sun goes from one to the next. What was made from it when the scene was built
+# follows in place: its lamp, every copy of the sky, the clouds' colour, the landscapes and EEVEE's bounced light. The exposure
+# follows too, or an evening reached from midday would be black: it is measured at some sun positions (the app says which) and goes
+# smoothly between them.
+
+#: Below this height, in degrees, the sun's lamp fades, to nothing on the horizon.
+SUN_FADES = 2.0
+#: The exposure is not measured with a lower sun: after it sets it does get dark.
+METERED_SUN = 2.0
+#: …but this many stops less than it would, by the end of the dusk, or nothing of the model would be seen.
+DUSK_STOPS = 2.5
+#: The sky's sun goes no lower than this: a night of this video is the end of its dusk, not a black picture.
+DUSK_SUN = -3.0
+#: The bounced light is measured again when the sun has turned more than this, in degrees.
+BOUNCE_SUN = 0.5
+
+
+def _look_sun(st, ambience, toward):
+    """Where this look puts the sun that is really ``toward``: ``(for its lamp, for the sky)``."""
+    if ambience == "overcast":
+        return golden_sun(toward, 40.0), golden_sun(toward, 35.0)
+    if st.get("sun_elevation") is not None:
+        d = golden_sun(toward, float(st["sun_elevation"]))
+        return d, d
+    return toward, toward
+
+
+def _height_of(d):
+    return math.degrees(math.asin(max(-1.0, min(1.0, d[2] / (Vector(d).length or 1.0)))))
+
+
+def _turn_sun(scene, job, toward):
+    """The sun of a built scene ``toward`` another place (a unit vector; under the horizon it is night coming on)."""
+    st, ambience = job.get("studio") or {}, job.get("ambience", "day")
+    lamp_dir, sky_dir = _look_sun(st, ambience, toward)
+    height = _height_of(lamp_dir)
+    if _height_of(sky_dir) < DUSK_SUN:
+        sky_dir = golden_sun(sky_dir, DUSK_SUN)
+    colour = kelvin_rgb(float(st.get("sun_kelvin") or sun_kelvin(lamp_dir)))
+    lamp = bpy.data.objects.get("IngeTrazo sun")
+    if lamp is not None:
+        if "rs_full" not in lamp:
+            lamp["rs_full"] = lamp.data.energy
+        lamp.rotation_euler = Vector(lamp_dir).normalized().to_track_quat("Z", "Y").to_euler()
+        lamp.data.energy = lamp["rs_full"] * max(0.0, min(1.0, height / SUN_FADES))
+        if ambience != "overcast":
+            lamp.data.color = colour
+    # Every copy of the sky, as IngeTrazo sets its own for that sun
+    own = scene.world
+    core["set_world"](scene, sky_dir)
+    made = scene.world
+    scene.world = own
+    model = next((n for n in made.node_tree.nodes if n.type == "TEX_SKY"), None)
+    trees = [own.node_tree] if own is not None and own.node_tree else []
+    trees += [m.node_tree for m in bpy.data.materials if m.node_tree]
+    for node in (n for t in trees for n in t.nodes):
+        if node.type == "TEX_SKY" and model is not None:
+            for attr in ("sun_elevation", "sun_rotation", "sun_direction"):
+                if hasattr(model, attr):
+                    setattr(node, attr, getattr(model, attr))
+        elif lamp is not None and node.get("rs_sun") == "light":
+            node.inputs[0].default_value = tuple(float(c) * lamp.data.energy / math.pi for c in lamp.data.color)
+        elif node.get("rs_sun") == "toward":
+            node.inputs[1].default_value = tuple(Vector(lamp_dir).normalized())
+    bpy.data.worlds.remove(made)
+    level = trees[0].nodes.get("rs_clouds_level") if own is not None and own.node_tree else None
+    if level is not None:                                # the clouds are lit by it: they go out as the sky does, from 3° up
+        level.inputs[1].default_value = level["rs_full"] * min(1.0, 10.0 ** ((_height_of(sky_dir) - 3.0) / 3.5))
+        if ambience != "overcast":
+            for ch, k in zip(("Red", "Green", "Blue"), _cloud_tint(tuple(0.55 + 0.45 * c for c in colour), level["rs_gloom"])):
+                trees[0].nodes["rs_clouds_" + ch].inputs[1].default_value = k
+
+
+def move_sun(scene, sun):
+    """The sun of a frame: ``{"toward": [x, y, z], "metered": [[share, [x, y, z]], …]}``, the shares of the places whose exposure
+    this frame mixes. Nothing on a scene without the day's sun."""
+    job = _STATE.get("job") or {}
+    st = job.get("studio") or {}
+    if job.get("ambience", "day") not in ("day", "overcast") or (st.get("hdri") and st.get("hdri_light", True)
+                                                                and not st.get("hdri_clear")):
+        return False
+    toward = tuple(float(v) for v in sun["toward"])
+    lux = style_parts(st.get("style"))["surface"] == "lux"
+    path = _STATE.setdefault("sun_path", {"ev": {}, "base": scene.view_settings.exposure, "bounce": None, "at": None, "shown": None})
+
+    def go(d):
+        if path["at"] != d:
+            _turn_sun(scene, job, d)
+            path["at"] = d
+        was = path["bounce"]
+        if was is None or Vector(was).angle(Vector(d)) > math.radians(BOUNCE_SUN):
+            bounced_light(scene, st)
+            path["bounce"] = d
+
+    def metered(d):
+        flat = math.hypot(d[0], d[1])
+        if _height_of(d) < METERED_SUN and flat > 1e-6:
+            low = math.radians(METERED_SUN)
+            d = (d[0] / flat * math.cos(low), d[1] / flat * math.cos(low), math.sin(low))
+        key = tuple(round(v, 5) for v in d)
+        if key not in path["ev"]:
+            go(key)
+            w, h = int(job["width"]), int(job["height"])
+            scene.render.resolution_x, scene.render.resolution_y = w, h
+            set_view(scene, job["camera"], w, h)         # always the same view and clouds: only the sun makes the difference
+            move_clouds(scene, (0.0, 0.0, 0.0))
+            path["ev"][key] = measure_exposure(
+                scene, target=float(st.get("exposure_target", 0.2)), bias=float(st.get("exposure_bias", 0.0)),
+                samples=16 if job.get("engine") == "cycles" else 8, white=float(st.get("exposure_white", 1.6)),
+                max_ev=float(st.get("exposure_max", 8.0)))
+        return path["ev"][key]
+
+    if st.get("auto_exposure", True) and not lux:
+        start = metered(tuple(float(v) for v in job["sun"])) if job.get("sun") else None
+        ev = sum(float(share) * metered(tuple(float(v) for v in d)) for share, d in sun["metered"])
+        ev += DUSK_STOPS * max(0.0, min(1.0, (METERED_SUN - _height_of(_look_sun(st, job.get("ambience", "day"), toward)[1]))
+                                        / (METERED_SUN - DUSK_SUN)))
+        ev = path["base"] + (ev - start if start is not None else 0.0)
+        if path["shown"] is None or abs(path["shown"] - ev) > 1e-4:
+            scene.view_settings.exposure = path["shown"] = ev
+            _develop(scene, job)
+            finish_style(scene, st.get("style"))
+    go(toward)
+    return True
+
+
+def _develop(scene, job):
+    """The compositor, made from the exposure the scene has."""
+    st = job.get("studio") or {}
+    use_compositor(scene, None)                           # the one made before goes (build_compositor makes it anew)
+    for g in [g for g in bpy.data.node_groups if g.name.startswith("IngeTrazo studio")]:
+        bpy.data.node_groups.remove(g)
+    build_compositor(scene, float(st.get("saturation", 1.0)), float(st.get("bloom", 0.0)),
+                     float(st.get("vignette", 0.0)), scene.view_settings.exposure,
+                     float(st.get("fog", 0.0)), float(st.get("fog_start", 30.0)), float(st.get("exposure_target", 0.2)) < 0.1,
+                     float(st.get("ao", 0.0)), float(st.get("ao_distance", 1.0)), st.get("fog_drawing"),
+                     float(st.get("highlights", 0.0)))
+
+
 def _expose(scene, job):
     """The scene's exposure (measured on what it shows now, or the job's) and the compositor made from it.
     Again after a change of the lights: what a light adds moves the exposure."""
@@ -5145,14 +5324,7 @@ def _expose(scene, job):
         core["set_samples"](scene, int(job.get("samples", 64)))
     else:
         scene.view_settings.exposure = float(job.get("exposure", -0.6)) + float(st.get("exposure_bias", 0.0))
-    use_compositor(scene, None)                           # the one made before goes (build_compositor makes it anew)
-    for g in [g for g in bpy.data.node_groups if g.name.startswith("IngeTrazo studio")]:
-        bpy.data.node_groups.remove(g)
-    build_compositor(scene, float(st.get("saturation", 1.0)), float(st.get("bloom", 0.0)),
-                     float(st.get("vignette", 0.0)), scene.view_settings.exposure,
-                     float(st.get("fog", 0.0)), float(st.get("fog_start", 30.0)), float(st.get("exposure_target", 0.2)) < 0.1,
-                     float(st.get("ao", 0.0)), float(st.get("ao_distance", 1.0)), st.get("fog_drawing"),
-                     float(st.get("highlights", 0.0)))
+    _develop(scene, job)
     say("exposure", round(scene.view_settings.exposure, 2))
     if job.get("backdrop") and "tune_backdrop" in core:
         # IngeTrazo 0.6.5+: the drone photo shows in its own colours under this look, exposure and white balance.
@@ -5606,6 +5778,8 @@ def build(job):
     expose_with_lawns(scene, job)
     if is_xray(st.get("style")) and not st.get("live"):
         xray_samples(scene)
+    _STATE["job"] = job
+    _STATE.pop("sun_path", None)
     _STATE["style"] = st.get("style")
     finish_style(scene, st.get("style"))
     if st.get("shadow_catcher") and not ground:          # after the exposure: the floor is no part of what is metered
@@ -5825,6 +5999,8 @@ def serve(scene, figures):
                 say("final refused")
                 continue
             say("final", "the live scene, as the final picture")
+        if "sun" in req:                               # the hour goes by in a video (before the view: it may measure the exposure)
+            move_sun(scene, req["sun"])
         set_view(scene, req["camera"], w, h)
         if req.get("final") or req.get("kind") == "draft":
             refresh_bounced_light(scene)
@@ -5835,6 +6011,8 @@ def serve(scene, figures):
             set_people_time(req["people_time"])
         if "water_time" in req:                        # moving water in a video
             set_water_time(req["water_time"])
+        if "cloud_drift" in req:                       # clouds carried by the wind in a video
+            move_clouds(scene, req["cloud_drift"])
         if req.get("persistent"):                      # many pictures of one scene (a video): Cycles keeps it loaded
             scene.render.use_persistent_data = True
             if scene.render.engine == "CYCLES" and hasattr(scene.cycles, "denoising_use_gpu"):
