@@ -3370,9 +3370,9 @@ class StudioPanel(QWidget):
 
     def line_geometry(self, notes: list | None = None):
         """The lines and faces the outlines are drawn from: what Blender renders. The 3D view's own geometry (fast: it is kept ready)
-        when the model is rendered as it is drawn; else the scene walked with what the render leaves out of the model file left out
-        (the stand-in of every proxy whose original is found, a light's symbol, objects hidden inside others) and the proxies'
-        originals put where their stand-ins are (None: the 3D view's)."""
+        when the model is rendered as it is drawn; else without what the render leaves out of the model file (the stand-in of every proxy whose
+        original is found, a light's symbol) and with the proxies' originals put where their stand-ins are (None: the 3D view's as it
+        is). An IngeTrazo whose view cannot leave something out has its scene walked, which is slow on a big model."""
         from . import outlines
         scene = self.app.viewport.scene
         try:
@@ -3394,10 +3394,14 @@ class StudioPanel(QWidget):
             if notes is not None:
                 notes.append("no proxies, symbols or nested hidden: the 3D view's own geometry")
             return None
-        with proxies.left_out(placed + symbols), visibility.hidden_left_out(scene):
-            base = outlines.scene_geometry(scene)
+        base = outlines.view_geometry_without(self.app.viewport, placed + symbols)
+        how = "the 3D view's own geometry without what the render leaves out"
+        if base is None:
+            how = "scene walked"
+            with proxies.left_out(placed + symbols), visibility.hidden_left_out(scene):
+                base = outlines.scene_geometry(scene)
         if notes is not None:
-            notes.append(f"scene walked: proxies placed {len(placed)}, light symbols {len(symbols)}, nested hidden {nested}; "
+            notes.append(f"{how}: proxies placed {len(placed)}, light symbols {len(symbols)}, nested hidden {nested}; "
                          f"base {[len(x) for x in base]}, originals {None if extra is None else [len(x) for x in extra]}")
         return outlines.merged([base, extra])
 
