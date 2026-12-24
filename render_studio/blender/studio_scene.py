@@ -1053,6 +1053,9 @@ def make_ground(scene, ground, st):
             wears = bool(src)
             if src and st.get("grass", True) and (_spec_for(src, st.get("materials") or {}) or {}).get("type") == "grass":
                 ground_grass(scene, src, st)
+                own = bpy.data.materials.get("IngeTrazo ground")
+                if own is not None and own.node_tree:
+                    _matt_under_grass(own)             # (beyond the blades too: the lawn would end in a shiny ring)
         except Exception as exc:               # never lose the render over it
             say("ground material failed", exc)
     if st.get("ground_roughness") is not None and not wears:       # a material has its own roughness
@@ -1123,7 +1126,7 @@ def ground_grass(scene, src, st):
     patch = bpy.data.objects.new("IngeTrazo ground grass patch", me)
     patch.location = (cx, cy, ground.location.z + 0.003)
     scene.collection.objects.link(patch)
-    n = build_grass(st.get("materials") or {}, LIVE_GRASS if st.get("live") else 1.0, only=[patch])
+    n = build_grass(st.get("materials") or {}, LIVE_GRASS if st.get("live") else 1.0, only=[patch], solid=bool(st.get("live")))
     say("ground grass", f"circle of {radius:.0f} m round the model, {n} tufts")
     return patch
 
@@ -2587,6 +2590,22 @@ def _grass_material(mat, uv_name, solid=False):
     return gm
 
 
+def _matt_under_grass(mat):
+    """The face the blades stand on no longer shines: seen low over the lawn it mirrored the sun and the sky between them, in light
+    grains. Fully rough and of ordinary specular: with none, a lawn seen from above came out dark and too green. (The blades keep
+    their own shine.)"""
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None:
+        return
+    for names, value in ((("Roughness",), 1.0), (("Specular IOR Level", "Specular"), 0.5), (("Metallic",), 0.0),
+                         (("Coat Weight", "Clearcoat"), 0.0), (("Sheen Weight", "Sheen"), 0.0)):
+        sock = next((bsdf.inputs[n] for n in names if n in bsdf.inputs), None)
+        if sock is not None:
+            for link in list(sock.links):              # (a map of its own, or the texture set's)
+                mat.node_tree.links.remove(link)
+            sock.default_value = value
+
+
 def _grass_area(obj, mat_indices):
     """World-space area of ``obj``'s faces wearing those material slots (m²)."""
     mw = obj.matrix_world
@@ -2687,8 +2706,8 @@ def _grass_node_group(name, branches, solid_uv=None):
 GRASS_UV, GRASS_RANDOM = "rs_grass_uv", "rs_grass_random"
 #: The pieces along a blade of the solid lawn: 3 triangles a blade, not 7 (it is seen while the camera moves).
 SOLID_SEGS = 2
-#: Graphics memory a triangle of the solid lawn takes in Cycles (bytes; measured: 6.3 GB for 38 million), what has to be left
-#: free besides, and the most it may take when the card does not say how much it has.
+#: Graphics memory a triangle of the solid lawn takes in Cycles (bytes; measured: 6.3 GB for 38 million; a little less in
+#: EEVEE), what has to be left free besides, and the most it may take when the card does not say how much it has.
 SOLID_BYTES, SOLID_SPARE, SOLID_BLIND = 170, 3 * 1024 ** 3, 1024 ** 3
 
 
@@ -2702,11 +2721,34 @@ def free_gpu_memory():
         return None
 
 
+#: The memory EEVEE keeps for the shadows (its «Shadow pool», MB; Blender's own is 512): the shadows of a big model that do not fit
+#: in it are not drawn. (free memory the graphics card needs for it, size), the biggest that fits; a card that does not say how
+#: much it has keeps Blender's. Measured: 0.5 GB more for each 512.
+SHADOW_POOLS = ((8 * 1024 ** 3, "2048"), (4 * 1024 ** 3, "1024"))
+
+
+def shadow_room(scene):
+    """Gives EEVEE's shadows more memory when the graphics card has it to spare. Chosen once: in the live view the card's free memory
+    already counts what this scene took."""
+    if "shadow_pool" not in _DRAW:
+        free = free_gpu_memory() or 0
+        _DRAW["shadow_pool"] = next((size for need, size in SHADOW_POOLS if free >= need), None)
+        say("shadow pool", _DRAW["shadow_pool"] or "Blender's own")
+    if _DRAW["shadow_pool"] and hasattr(scene.eevee, "shadow_pool_size"):
+        try:
+            scene.eevee.shadow_pool_size = _DRAW["shadow_pool"]
+        except (TypeError, ValueError):               # (a Blender without that size)
+            pass
+
+
 def solid_lawn(tufts):
-    """Whether the live view of Cycles makes its lawn one mesh. As loose tufts Blender goes through every one of them for
-    each picture (2 s for 600 000, whatever the picture's size); as a mesh it is loaded once and a picture takes hundredths of a
-    second. It takes memory of the graphics card, so only when there is room."""
-    need = tufts * GRASS_BLADES * (2 * SOLID_SEGS - 1) * SOLID_BYTES
+    """Whether the live view makes its lawn one mesh. As loose tufts Blender goes through every one of them for each picture
+    (Cycles 2 s and EEVEE half a second for 600 000, whatever the picture's size); as a mesh it is loaded once and a picture takes
+    hundredths of a second (EEVEE: a tenth). It takes memory of the graphics card, so only when there is room for it and for
+    the scene's other lawns (the model's and the ground's are grown apart, before any is loaded)."""
+    others = sum(mod.node_group.get("rs_tufts", 0) for ob in bpy.context.scene.objects for mod in ob.modifiers
+                 if mod.type == "NODES" and mod.node_group is not None)
+    need = (tufts + others) * GRASS_BLADES * (2 * SOLID_SEGS - 1) * SOLID_BYTES
     free = free_gpu_memory()
     fits = need <= SOLID_BLIND if free is None else need + SOLID_SPARE <= free
     say("lawn", "one mesh" if fits else "loose tufts", f"needs {need / 1024 ** 3:.1f} GB,",
@@ -2724,12 +2766,18 @@ def lawn_as(solid):
                     mod.node_group = other
 
 
+def wears_solid_lawn(scene):
+    """Some lawn of the scene is one mesh now."""
+    return any(mod.type == "NODES" and mod.node_group is not None and mod.node_group.get("rs_solid")
+               for ob in scene.objects for mod in ob.modifiers)
+
+
 def build_grass(specs, factor=1.0, only=None, solid=False):
     """Grow the grass of every material of type «grass» (see above), at its own
     ``grass_density`` (tufts per m²; the height's automatic one when it has none),
     ``factor`` times as dense. ``only``: grow it on those objects alone. ``solid``: as one mesh if it
-    fits in the graphics card (the live view of Cycles, see :func:`solid_lawn`). Returns the number of tufts
-    asked for."""
+    fits in the graphics card (the live view, see :func:`solid_lawn`): it is made ready here and worn from
+    :func:`lawn_as` on. Returns the number of tufts asked for."""
     kinds, dens = {}, {}
     for mat in _live_materials():
         spec = _spec_for(mat, specs)
@@ -2787,8 +2835,10 @@ def build_grass(specs, factor=1.0, only=None, solid=False):
             uv = obj.data.uv_layers.active.name if obj.data.uv_layers.active else "UVMap"
             one = _grass_node_group("studio lawn " + obj.name, [(m, light[m.name], *rest) for m, _t, *rest in branches], uv)
             one["rs_solid"], one["rs_other"], loose["rs_other"] = True, loose.name, one.name
+            loose["rs_tufts"] = one["rs_tufts"] = int(sum(d * thin * area for ob, _m, d, area in plan if ob is obj))
             loose.use_fake_user = one.use_fake_user = True     # (each is kept while the other one is in use)
-            mod.node_group = one
+    for name in {mat.name for _o, mat, _d, _a in plan}:
+        _matt_under_grass(bpy.data.materials[name])
     count = int(total * thin)
     say("grass", ", ".join(f"{m} {h * 100:.0f} cm {dens.get(m) or grass_density(h):.0f}/m2"
                            for m, h in kinds.items()),
@@ -4872,6 +4922,16 @@ def _expose(scene, job):
             say("photo not tuned", exc)
 
 
+def expose_with_lawns(scene, job):
+    """:func:`_expose` for a scene just built, whose live lawns become one mesh: before it in Cycles, which keeps the mesh for the
+    pictures that follow; after it in EEVEE, whose metering render would load the mesh only to drop it."""
+    if live_cycles(job):
+        lawn_as(solid=True)
+    _expose(scene, job)
+    if (job.get("studio") or {}).get("live"):
+        lawn_as(solid=True)
+
+
 def replace_studio_lights(scene, lights):
     """Render Studio's lights changed in place: the old ones (and their data) go, the new ones are made."""
     col = bpy.data.collections.get("Render Studio lights")
@@ -5051,7 +5111,7 @@ def update_model(job):
         core["part_two_sided_faces"]({o.data for o in objs})
         added = len(objs)
         if specs and st.get("grass", True):
-            build_grass(specs, LIVE_GRASS if st.get("live") else 1.0, only=objs, solid=live_cycles(job))      # grown on the new objects alone
+            build_grass(specs, LIVE_GRASS if st.get("live") else 1.0, only=objs, solid=bool(st.get("live")))      # grown on the new objects alone
         if specs:
             try:
                 build_water_waves(specs, objs=objs)
@@ -5062,7 +5122,7 @@ def update_model(job):
     _STATE["figures"] = figures
     _STATE["model_token"] = st.get("model_token")
     bounced_light(scene, st)
-    _expose(scene, job)                              # a model that changed meters differently
+    expose_with_lawns(scene, job)                    # a model that changed meters differently
     say("patch", f"model: {len(drop)} pieces replaced ({len(doomed)} objects out, {added} in), "
         f"{time.perf_counter() - t0:.2f} s")
     return scene, figures
@@ -5110,7 +5170,7 @@ def build(job):
     if job.get("engine") != "cycles" and not st.get("white_model"):
         glass_see_through(specs)
     if specs and st.get("grass", True):
-        build_grass(specs, LIVE_GRASS if st.get("live") else 1.0, solid=live_cycles(job))
+        build_grass(specs, LIVE_GRASS if st.get("live") else 1.0, solid=bool(st.get("live")))
     if specs and not st.get("white_model"):
         try:
             build_water_waves(specs)
@@ -5246,6 +5306,7 @@ def build(job):
                     setattr(owner, attr, value)
                 except (TypeError, ValueError):
                     pass
+        shadow_room(scene)
     _STATE["final_settings"] = None
     if st.get("live") and job.get("engine") != "cycles":
         ev = scene.eevee
@@ -5297,7 +5358,7 @@ def build(job):
     # (Over a plain colour the floor gives no light, in either engine: see add_flat_floor.)
     _STATE["light_floor"] = st.get("shadow_catcher") if not ground and not st.get("flat") else None
     bounced_light(scene, st)                             # (before the exposure: the shadows it darkens are metered)
-    _expose(scene, job)
+    expose_with_lawns(scene, job)
     if is_xray(st.get("style")) and not st.get("live"):
         xray_samples(scene)
     _STATE["style"] = st.get("style")
@@ -5537,9 +5598,12 @@ def serve(scene, figures):
         r.filepath = req["output"]
         kind = req.get("kind") if r.engine != "CYCLES" and not req.get("final") else None     # (the live view's: motion, quick or draft)
         fine = fine_eevee(scene, kind != "motion") if kind else False
-        if kind in ("motion", "quick") and not req.get("lines") and is_plain(scene, _STATE.get("style")):
+        # (With a lawn of one mesh the draft is drawn too: a render would load it all again, seconds in which the view does not move.)
+        lawn = kind == "draft" and wears_solid_lawn(scene)
+        if (kind in ("motion", "quick") or lawn) and not req.get("lines") and is_plain(scene, _STATE.get("style")):
             fit_vignette(scene)
-            if draw_picture(scene, req["output"], w, h, None if kind == "motion" else DRAW_SAMPLES if fine else 2):
+            if draw_picture(scene, req["output"], w, h, None if kind == "motion" else max(1, int(req.get("samples", 16))) if lawn
+                            else DRAW_SAMPLES if fine else 2):
                 say("done", req["output"])
                 continue
         if fine and kind == "draft":
