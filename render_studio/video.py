@@ -2,8 +2,9 @@
 """The scenes as a video rendered by Blender: the camera glides from one ticked scene to the next, with the times of
 IngeTrazo's Camera ▸ Animation (``core.scene_animation``), and Blender renders every frame.
 
-Only the camera moves: the model, the layers, the section, the sun and the look are the FIRST ticked scene's. The water, the
-clouds and the people of the Library can move too, if asked, and the sun go from each scene's hour to the next one's.
+Only the camera moves: the model, the layers, the section, the sun and the look are the FIRST ticked scene's; the engine and the
+quality are the panel's, not the ones a scene was saved with (``video_settings``). The water, the clouds and the people of the
+Library can move too, if asked, and the sun go from each scene's hour to the next one's.
 
 1. **Prepare** (the drawing is needed): the model and the look are written once, with the camera of every frame and,
    if the style draws outlines, their picture for each. Then the drawing goes back to how it was.
@@ -34,7 +35,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
-from . import bulk_render, labels_above, output, presets, settings_store, view_camera, wheel_guard
+from . import bulk_render, icons, labels_above, output, presets, settings_store, view_camera, wheel_guard
 from .i18n import tr
 
 _log = logging.getLogger(__name__)
@@ -246,6 +247,12 @@ def free_name(folder: Path, name: str) -> Path:
     return out
 
 
+def video_settings(base: dict, view) -> dict:
+    """What the panel holds to make the video: the look saved with its first scene, with the engine and the quality chosen in the
+    panel now (``base``). They say how long to spend on it, not how it looks."""
+    return {**bulk_render.scene_settings(base, view), "engine": base["engine"], "quality": base["quality"]}
+
+
 class VideoRun(QObject):
     """One video: ``start()`` prepares it (with the drawing) and leaves Blender rendering."""
 
@@ -308,7 +315,7 @@ class VideoRun(QObject):
         self.preparing = True
         try:
             self._recall(self.views[0])
-            panel.apply_settings(bulk_render.scene_settings(base, self.views[0]))
+            panel.apply_settings(video_settings(base, self.views[0]))
             work(base)
         finally:
             self.preparing = False
@@ -693,6 +700,11 @@ class VideoDialog(QDialog):
         self.setWindowTitle(tr("Render Studio — video"))
         self.resize(460, 150)
         lay = QVBoxLayout(self)
+        self.paused = QLabel("")                     # shown only while it waits for an answer
+        self.paused.setWordWrap(True)
+        self.paused.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self.paused.hide()
+        lay.addWidget(self.paused)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
@@ -703,6 +715,11 @@ class VideoDialog(QDialog):
         self.go_btn = QPushButton("Continue")
         self.go_btn.setAutoDefault(False)
         self.go_btn.clicked.connect(self._go_on)
+        accent = icons._accent()                     # the one that matters, tinted (as in the preview window's bar)
+        self.go_btn.setStyleSheet(
+            "QPushButton {{ font-weight: bold; padding: 5px 16px; border-radius: 4px; background: rgba({0}, {1}, {2}, 90);"
+            " border: 1px solid rgb({0}, {1}, {2}); }} QPushButton:hover {{ background: rgba({0}, {1}, {2}, 140); }}".format(
+                accent.red(), accent.green(), accent.blue()))
         self.go_btn.hide()
         row.addWidget(self.go_btn)
         self.close_btn = QPushButton("Close")
@@ -723,7 +740,7 @@ class VideoDialog(QDialog):
         run.finished.connect(self._finished)
         run.ask.connect(self._ask)
         run.released.connect(lambda: self._show_as(Qt.NonModal) if self.isVisible() else None)
-        self.go_btn.hide()
+        self._asking(False)
         self.bar.setRange(0, 0)
         self.close_btn.setText(tr("Cancel"))
         self.status.setText(tr("Starting…"))
@@ -745,18 +762,36 @@ class VideoDialog(QDialog):
         self.show()
         self.raise_()
 
+    def _asking(self, on: bool) -> None:
+        """The window as a question, or as progress. Asking, the bar goes: standing still, it looks as if it had hung."""
+        self.paused.setText(tr("The video is paused: press Continue to make it.") if on else "")
+        self.paused.setVisible(on)
+        self.go_btn.setVisible(on)
+        self.bar.setVisible(not on)
+        self.setWindowTitle(tr("Paused — Render Studio video") if on else tr("Render Studio — video"))
+
+    def busy_text(self) -> str:
+        """Why nothing else can be rendered now."""
+        if self.run is not None and self.run.waiting:
+            return tr("The video is paused: press Continue in its window, or cancel it.")
+        return tr("A video is being made: wait for it, or cancel it.")
+
     def _ask(self, message: str) -> None:
-        """How long it will take, to go on or not: the window comes back if it was hidden."""
+        """How long it will take, to go on or not: the window comes back if it was hidden, the panel says it too, and the
+        program's button in the task bar calls if another program is in front."""
         self.status.setText(message)
-        self.go_btn.show()
+        self._asking(True)
+        self.panel._set_status(self.busy_text())
         lay = self.layout()                          # (adjustSize() cuts wrapped text short)
         self.resize(self.width(), max(self.height(), lay.totalHeightForWidth(self.width())))
         self.show()
         self.raise_()
         self.activateWindow()
+        QApplication.alert(self)
 
     def _go_on(self) -> None:
-        self.go_btn.hide()
+        self._asking(False)
+        self.panel._set_status("")
         if self.run is not None:
             self.run.go_on()
 
@@ -770,7 +805,7 @@ class VideoDialog(QDialog):
 
     def _finished(self, how: str, what: str) -> None:
         run, self.run = self.run, None
-        self.go_btn.hide()
+        self._asking(False)
         if self.windowModality() != Qt.NonModal:
             self._show_as(Qt.NonModal)
         self.close_btn.setText(tr("Close"))

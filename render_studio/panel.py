@@ -3261,7 +3261,7 @@ class StudioPanel(QWidget):
         from .bulk_render import BulkDialog
         out = self.output_tab
         if self.video_running():
-            self._set_status(tr("A video is being made: wait for it, or cancel it."))
+            self._set_status(self.video_window.busy_text())
             return None
         views = out.chosen_views()
         folder = out.folder.text().strip()
@@ -3419,7 +3419,7 @@ class StudioPanel(QWidget):
         shows the picture with the retouch tools."""
         from core import render_blender as rb
         if self.video_running():
-            self._set_status(tr("A video is being made: wait for it, or cancel it."))
+            self._set_status(self.video_window.busy_text())
             self.video_window.show()
             self.video_window.raise_()
             return False

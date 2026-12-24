@@ -306,6 +306,21 @@ ok(tab.sun_note.isVisibleTo(tab) and "night" in tab.sun_note.text(), "the Night 
 first["look"] = "clear"
 tab.sun_moves.setChecked(False)
 
+# -- the engine and the quality: the panel's, not the ones the first scene was saved with ---------
+kept = first["engine"], first["quality"], panel.engine.currentIndex(), panel.quality.currentIndex()
+first["engine"], first["quality"] = "eevee", 2
+panel.engine.setCurrentIndex(panel.engine.findData("cycles")); panel.quality.setCurrentIndex(0)
+run = make()
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+ok(run.engine == job["engine"] == "cycles" and run.samples == rb.SAMPLES["cycles"][0] == run.requests[0]["samples"],
+   f"Cycles in draft, as the panel says ({run.engine}, {run.samples})")
+ok(V.video_settings(panel.settings_dict(), views[0])["look"] == first["look"], "the look is still the first scene's")
+ok(panel.engine.currentData() == "cycles" and panel.quality.currentIndex() == 0 and (first["engine"], first["quality"]) == ("eevee", 2),
+   "the panel and the scene keep theirs")
+first["engine"], first["quality"] = kept[:2]
+panel.engine.setCurrentIndex(kept[2]); panel.quality.setCurrentIndex(kept[3])
+panel._save_document_settings()                              # (the change just made was still waiting to be stored)
+
 # -- the same video, opened in Blender's window -------------------------------------------------
 tab.mode_view.setChecked(True); qa.processEvents()
 plain = panel.expert_btn.text()
@@ -362,6 +377,11 @@ log.unlink()
 win, run, asked = start()
 total = len(run.requests)
 ok(len(asked) == 1 and not results and win.go_btn.isVisibleTo(win), f"it asks and waits ({len(asked)}, {results})")
+ok(win.paused.isVisibleTo(win) and "paused" in win.paused.text() and "Paused" in win.windowTitle() and not win.bar.isVisibleTo(win),
+   "the window says it is paused, with no bar standing still")
+ok("paused" in panel.status.text(), f"the panel says it too ({panel.status.text()!r})")
+panel.status.setText(""); panel.render()
+ok("paused" in panel.status.text(), "asking for a render meanwhile: it says the video waits for an answer")
 ok(renders() == V.SAMPLE_FRAMES, f"after {V.SAMPLE_FRAMES} frames, nothing more meanwhile ({renders()})")
 ok(f"{total} frames" in asked[0] and f"{run.width} × {run.height}" in asked[0] and "no water movement" in asked[0],
    f"frames, size and what is quicker ({asked[0]!r})")
@@ -374,6 +394,8 @@ log.unlink()
 win, run, asked = start()
 ok(run.reused == V.SAMPLE_FRAMES and len(asked) == 1, f"asked again, the samples are reused ({run.reused})")
 win.go_btn.click()
+ok(not win.paused.isVisibleTo(win) and win.bar.isVisibleTo(win) and "Paused" not in win.windowTitle() and "paused" not in panel.status.text(),
+   "answered: the bar is back and nothing says paused")
 wait(win, results)
 ok(results and results[0][0] == "done" and renders() + V.SAMPLE_FRAMES == total,
    f"«Continue» makes the video, nothing rendered twice ({results}, {renders()} of {total})")
