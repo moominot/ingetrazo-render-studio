@@ -123,6 +123,7 @@ class LiveSession(QObject):
         self.loads = 0                         # how many times the scene was loaded (for tests)
         self.starts = 0                        # how many times a Blender was started (for tests)
         self.frames = 0                        # how many frames were asked while moving (for tests)
+        self.lines_left_out = False            # the style has outlines and the picture goes without them (a big model): the window says so
         self.tail = []                         # Blender's last lines (to say why it stopped)
 
     @property
@@ -438,6 +439,8 @@ class LiveSession(QObject):
             big = bool(self.panel._big_model())
         except Exception:  # noqa: BLE001
             big = False
+        if kind != "motion":                     # (a moving camera's frames never have them: what was said stays)
+            self.lines_left_out = big and self.panel.outlines_drawn()
         if kind != "motion" and not big:
             lines = self._work / f"lines-{self._count:04d}.png"
             try:
