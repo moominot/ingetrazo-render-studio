@@ -18,6 +18,13 @@ Als dos repositoris, `main` és la branca bona.
 
 El botó **Biblioteca** al costat de Materials i Llums, i desar-hi llums i materials (`library_link.py`). La pestanya Llums de la Biblioteca el necessita (Render Studio 0.38.0 o posterior).
 
+## Vídeo: núvols i sol que es mouen (sense publicar)
+
+Dues caselles noves a Sortida ▸ Vídeo (`video.py`, `move_clouds` i `move_sun` a `studio_scene.py`). El sol va de l'hora d'una escena a la de la següent; l'exposició es mesura en uns quants punts del camí. Pendent:
+
+- De nit no surten estrelles ni lluna: el vídeo acaba en el final del capvespre.
+- Els textos nous només són en anglès, català i castellà.
+
 ## Llums com a objectes i forma IES (publicat a la 0.38.0)
 
 Cada llum nova és un component del dibuix (`light_object.py`) i la forma IES es pot definir a Expert (`profile`, només Cycles). Pendent:
