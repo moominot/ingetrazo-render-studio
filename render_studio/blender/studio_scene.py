@@ -5388,6 +5388,9 @@ def move_sun(scene, sun):
                        for k, d in (("white_balance", 6500.0), ("saturation", 1.0), ("bloom", 0.0), ("vignette", 0.0))}
                 if getattr(scene.view_settings, "use_white_balance", False):
                     scene.view_settings.white_balance_temperature = now.pop("white_balance")
+                for k, off, least in (("saturation", 1.0, 0.9999), ("bloom", 0.0, 1e-4), ("vignette", 0.0, 1e-4)):
+                    if now[k] == off and float(look.get(k, off)) != float(st.get(k, off)):
+                        now[k] = least                     # an effect only one of them has: there all the way, with the same nodes
                 _develop(scene, {**job, "studio": {**st, **now}}, night)
             else:
                 _develop(scene, job)
