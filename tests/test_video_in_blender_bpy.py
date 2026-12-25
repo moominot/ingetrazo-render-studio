@@ -118,7 +118,7 @@ def state(scene):
                     out[name, n.name, i] = np.array(s.default_value).ravel()
     return out
 
-LOOK = (0, 9, 12, 24)
+LOOK = (0, 9, 11, 12, 14, 24)
 # -- as Render Studio's own video has each frame --------------------------------------------------
 def serve_frames():
     j = job()

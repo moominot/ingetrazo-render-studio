@@ -7146,6 +7146,9 @@ def _video_parts(scene, figures, trees):
     return parts
 
 
+#: The bounced light of a video opened in Blender is measured again each time the sun has turned this much (degrees), or the light has changed
+#: by this factor, up to so many times, and up to so many points of grid in all (they are kept in the file).
+PROBE_SUN, PROBE_LIGHT, PROBES, PROBES_POINTS = 8.0, 1.35, 24, 8_000_000
 #: The share of a lamp that is low that walls take and a floor does not (fitted to bounced light measured with the sun from 50 to -20 degrees).
 WALL_SHARE = 0.05
 
@@ -7242,6 +7245,53 @@ def _light_along(scene, frames, put):
     return [float(v) for v in np.exp(np.interp(range(len(frames)), at, np.log(levels)))]
 
 
+def _probe_frames(frames, light, points):
+    """``(at, which)``: the frames where the bounced light is measured, and for each frame the one of them that is nearest in light and sun."""
+    import numpy as np
+    suns = [Vector(f["sun"]["toward"]) for f in frames]
+    steps = [math.degrees(a.angle(b)) / PROBE_SUN + abs(math.log(m / n)) / math.log(PROBE_LIGHT)
+             for a, b, m, n in zip(suns, suns[1:], light, light[1:])]
+    way = np.concatenate([[0.0], np.cumsum(steps)])
+    most = max(2, min(PROBES, PROBES_POINTS // max(1, points)))
+    marks = np.linspace(0.0, way[-1], min(most, int(math.ceil(way[-1])) + 1))
+    at = sorted({int(np.abs(way - m).argmin()) for m in marks})
+    return at, [int(np.abs(way[at] - w).argmin()) for w in way]
+
+
+def _keep_bounced_light(scene, frames, light, put):
+    """EEVEE's bounced light along the video: a probe for each measure, seen only in the frames nearest to it, and as strong as the light of
+    each frame asks. Returns how many things move."""
+    first = bpy.data.objects[BOUNCE_NAME].data
+    points = math.prod(int(getattr(first, "resolution_" + c, getattr(first, "grid_resolution_" + c, 1))) for c in "xyz")
+    at, which = _probe_frames(frames, light, points)
+    probes = []
+    for i in at:
+        for probe in probes:                               # out of sight, and under a name that the next measure does not take away
+            probe.hide_viewport = probe.hide_render = True
+        _STATE["sun_path"]["bounce"] = None
+        put(frames[i], light=True)
+        probe = bpy.data.objects.get(BOUNCE_NAME)
+        if probe is None:                                  # (a measure that failed has said so)
+            continue
+        probe.name = f"{BOUNCE_NAME} {i + 1}"
+        probes.append(probe)
+    if len(probes) != len(at):
+        for probe in probes[1:]:
+            bpy.data.objects.remove(probe, do_unlink=True)
+        for probe in probes[:1]:
+            probe.hide_viewport = probe.hide_render = False
+        return 0
+    moving = 0
+    for n, (i, probe) in enumerate(zip(at, probes)):
+        for prop in ("hide_viewport", "hide_render"):
+            setattr(probe, prop, False)
+            moving += _keep_moving(probe, prop, [w != n for w in which])
+        if hasattr(probe.data, "intensity"):               # (only its own frames matter: the rest stand still, with no keyframes)
+            full, own = probe.data.intensity, [j for j, w in enumerate(which) if w == n]
+            moving += _keep_moving(probe.data, "intensity", [full * light[min(max(j, own[0]), own[-1])] / light[i] for j in range(len(light))])
+    return moving
+
+
 def _curves_of(block):
     """The curves of a data-block's animation (Blender 4.4 put them in layers, 5 took the old list away)."""
     data = block.animation_data
@@ -7293,7 +7343,7 @@ def _keep_moving(owner, prop, values):
 def animate(scene, figures, video):
     """The built scene made the whole video, to be worked in: every frame is set as :func:`serve` would before rendering it, and
     what changed on the way is kept as keyframes; then the timeline and the output are the video's. EEVEE's bounced light, a
-    measure that cannot be made for every frame, is the brightest one's, dimmed as the light goes."""
+    measure that cannot be made for every frame, is made at some of them (see :func:`_keep_bounced_light`)."""
     job, frames, fps = _STATE["job"], video["frames"], int(video["fps"])
     w, h = int(job["width"]), int(job["height"])
     trees = None
@@ -7321,14 +7371,12 @@ def animate(scene, figures, video):
             values[key] = tuple(v) if hasattr(v, "__len__") and not isinstance(v, str) else v
         seen.append(values)
     light = _light_along(scene, frames, put)
-    best = light.index(max(light)) if light else 0
-    put(frames[best], light=True)
-    moving = sum(_keep_moving(owner, prop, [values[key] for values in seen])
+    moving = 0
+    if light:
+        moving += _keep_bounced_light(scene, frames, light, put)
+    put(frames[0], light=not light)
+    moving += sum(_keep_moving(owner, prop, [values[key] for values in seen])
                  for key, (owner, prop) in _video_parts(scene, figures, trees or []).items())
-    probe = bpy.data.objects.get(BOUNCE_NAME)
-    if probe is not None and light and hasattr(probe.data, "intensity"):
-        full = probe.data.intensity
-        moving += _keep_moving(probe.data, "intensity", [full * v / light[best] for v in light])
     for walker in _STATE.get("walkers") or ():             # their steps were timed at WALK_RATE: now at the video's rate
         for arm in walker["arms"]:
             try:
