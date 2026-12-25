@@ -29,7 +29,7 @@ import sys
 import time
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -4255,10 +4255,12 @@ BOUNCE_WATER = 0.4
 
 
 def _bounce_box(scene):
-    """The corners of what the grid covers: the model (not the ground, nor what is as big as a landscape), or None."""
+    """The corners of what the grid covers: the model (not the ground, nor what is as big as a landscape, nor who walks in a
+    video: they are not measured, and the floor inside a grid round them alone was a little darker than the rest), or None."""
     lo, hi = Vector((1e18,) * 3), Vector((-1e18,) * 3)
+    walking = {ob for w in _STATE.get("walkers") or () for ob in w["holder"].children_recursive}
     for ob in scene.objects:
-        if ob.type != "MESH" or ob.hide_render or ob.name.startswith("IngeTrazo ground") or ob.name.startswith("IngeTrazo shadow floor"):
+        if ob.type != "MESH" or ob.hide_render or ob in walking or ob.name.startswith("IngeTrazo ground") or ob.name.startswith("IngeTrazo shadow floor"):
             continue
         for corner in ob.bound_box:
             p = ob.matrix_world @ Vector(corner)
@@ -4807,11 +4809,51 @@ def _loose_cap(polys, mat, shadows=False):
 WALK_RATE = 120.0          # scene frames per second while walkers are timed (each cycle's strip is stretched to it)
 
 
+def walker_lift(objects, frames, fps):
+    """How far above the ground (metres) a walking cycle treads: 0 for one that is right or a little sunk. The running
+    children of the Library step some 15 cm above their own floor. The lowest point of the figure is taken all along the
+    cycle; the ground is where it is in the lowest quarter of it, as a runner is in the air in part of the rest. Measured in
+    a scene of its own, so that a big model is not evaluated at every step."""
+    import numpy as np
+    shapes = {b.custom_shape for o in objects if o.type == "ARMATURE" for b in o.pose.bones}    # how the importer draws bones
+    probe = bpy.data.scenes.new("walker height")
+    try:
+        for o in objects:
+            probe.collection.objects.link(o)
+        lows = []
+        for i in range(max(1, frames)):
+            f = 1.0 + i * WALK_RATE / fps
+            probe.frame_set(int(f), subframe=f - int(f))
+            dg = probe.view_layers[0].depsgraph
+            dg.update()
+            low = None
+            for o in objects:
+                if o.type != "MESH" or o in shapes:
+                    continue
+                ev = o.evaluated_get(dg)
+                me = ev.to_mesh()
+                try:
+                    if len(me.vertices):
+                        co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+                        me.vertices.foreach_get("co", co)
+                        m = ev.matrix_world
+                        z = float((co.reshape(-1, 3) @ np.array(m[2][:3], dtype=np.float32)).min()) + m[2][3]
+                        low = z if low is None else min(low, z)
+                finally:
+                    ev.to_mesh_clear()
+            if low is not None:
+                lows.append(low)
+        return max(0.0, float(np.percentile(lows, 25))) if lows else 0.0
+    finally:
+        bpy.data.scenes.remove(probe)
+
+
 def place_walkers(scene, entries):
     """People who walk in a video (render_studio/walkers.py): each figure, with its skeleton and its walking cycle, is
     imported and hung from an empty that :func:`set_people_time` moves along its path. Each cycle plays from an NLA strip
     stretched to ``WALK_RATE``, so walkers with cycles of different lengths and rates keep their own pace."""
     _STATE["walkers"] = []
+    lifts = {}                                                # file -> how high its cycle runs above the ground
     for e in entries:
         cyc = e.get("cycle") or {}
         before = set(bpy.data.objects)
@@ -4848,6 +4890,15 @@ def place_walkers(scene, entries):
             strip.scale = WALK_RATE / fps
             strip.repeat = 2000.0
             strip.extrapolation = "HOLD"
+        if e["glb"] not in lifts:
+            try:
+                lifts[e["glb"]] = walker_lift(new, frames, fps)
+            except Exception as exc:  # noqa: BLE001 - as the file has it
+                say("walker height not measured", e.get("name"), exc)
+                lifts[e["glb"]] = 0.0
+        for o in new:
+            if o.parent is holder:                    # not its location: the cycle, or the video's keys, may write there
+                o.matrix_parent_inverse = Matrix.Translation((0.0, 0.0, -lifts[e["glb"]]))
         _STATE["walkers"].append({"holder": holder, "arms": arms, "cycle": cyc, "start": float(e.get("start") or 0.0),
                                   "path": [Vector(p) for p in e.get("path") or ()]})
     if _STATE["walkers"]:
