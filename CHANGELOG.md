@@ -4,6 +4,9 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **Open the video in Blender:** with *Video* chosen in the Output tab, *Open in Blender…* opens the ticked scenes already animated: the camera, and the
+  water, the people, the clouds and the sun if they are ticked, as ordinary keyframes, with a mark in the timeline at each scene. Blender's *Render
+  Animation* makes the MP4. The outlines and the paper and paint styles are not in it (Render Studio puts them on each finished picture).
 - **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
   casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.

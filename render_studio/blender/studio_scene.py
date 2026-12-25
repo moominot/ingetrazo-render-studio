@@ -4387,12 +4387,12 @@ def refresh_bounced_light(scene):
         bounced_light(scene, {})
 
 
-def _bounce_grid(size):
-    """The points of the grid along each side of a box of ``size``."""
+def _bounce_grid(size, most=BOUNCE_POINTS, widest=math.inf):
+    """The points of the grid along each side of a box of ``size``: ``most`` in all, if its cells need not be wider than ``widest`` for it."""
     cell = BOUNCE_CELL
     while True:
         n = [max(3, min(BOUNCE_SIDE, int(round(v / cell)))) for v in size]
-        if n[0] * n[1] * n[2] <= BOUNCE_POINTS:
+        if n[0] * n[1] * n[2] <= most or cell * 1.25 > widest and n[0] * n[1] * n[2] <= BOUNCE_POINTS:
             return n
         cell *= 1.25
 
@@ -4500,7 +4500,7 @@ def bounced_light(scene, st):
     probe = bpy.data.objects.new(BOUNCE_NAME, data)
     scene.collection.objects.link(probe)
     probe.location, probe.scale = (lo + hi) / 2, (hi - lo) / 2
-    grid = _bounce_grid(hi - lo)
+    grid = _bounce_grid(hi - lo, *_STATE.get("bounce_grid", ()))
     patches = max(1, int(round(BOUNCE_PATCHES * max(probe.scale))))
     for attr, value in (("resolution_x", grid[0]), ("resolution_y", grid[1]), ("resolution_z", grid[2]),
                         ("grid_resolution_x", grid[0]), ("grid_resolution_y", grid[1]), ("grid_resolution_z", grid[2]),
@@ -5333,9 +5333,9 @@ def _turn_sun(scene, job, toward):
                 trees[0].nodes["rs_clouds_" + ch].inputs[1].default_value = k
 
 
-def move_sun(scene, sun):
+def move_sun(scene, sun, light=True):
     """The sun of a frame: ``{"toward": [x, y, z], "metered": [[share, [x, y, z]], …]}``, the shares of the places whose exposure
-    this frame mixes. Nothing on a scene without the day's sun."""
+    this frame mixes. Nothing on a scene without the day's sun. ``light`` False: the bounced light stays as it was."""
     job = _STATE.get("job") or {}
     st = job.get("studio") or {}
     if job.get("ambience", "day") not in ("day", "overcast") or (st.get("hdri") and st.get("hdri_light", True)
@@ -5345,12 +5345,12 @@ def move_sun(scene, sun):
     lux = style_parts(st.get("style"))["surface"] == "lux"
     path = _STATE.setdefault("sun_path", {"ev": {}, "base": scene.view_settings.exposure, "bounce": None, "at": None, "shown": None})
 
-    def go(d):
+    def go(d, light=True):
         if path["at"] != d:
             _turn_sun(scene, job, d)
             path["at"] = d
         was = path["bounce"]
-        if was is None or Vector(was).angle(Vector(d)) > math.radians(BOUNCE_SUN):
+        if light and (was is None or Vector(was).angle(Vector(d)) > math.radians(BOUNCE_SUN)):
             bounced_light(scene, st)
             path["bounce"] = d
 
@@ -5401,7 +5401,7 @@ def move_sun(scene, sun):
             else:
                 _develop(scene, job)
             finish_style(scene, st.get("style"))
-    go(toward)
+    go(toward, light)
     return True
 
 
@@ -7100,17 +7100,333 @@ def save_final(scene, out):
     say("saved", out["path"])
 
 
+# ---- a video to work in: what moves, as keyframes ------------------------------------------------------------------------
+
+def _video_trees(scene):
+    """The node trees with something that a video moves: the sky, its copies and what the sun lights, and the water."""
+    trees = [scene.world.node_tree] if scene.world is not None and scene.world.node_tree else []
+    for mat in bpy.data.materials:
+        if mat.node_tree and (mat.get("ingetrazo_finish") == "water" or
+                              any(n.type == "TEX_SKY" or n.get("rs_sun") or "rs_night" in n for n in mat.node_tree.nodes)):
+            trees.append(mat.node_tree)
+    return trees + [g for g in bpy.data.node_groups if g.name.startswith("studio water ")]
+
+
+def _video_parts(scene, figures, trees):
+    """``{key: (owner, property)}``: all that may change from one frame of a video to the next. The keys outlive the compositor,
+    which :func:`move_sun` makes again when the exposure changes."""
+    cam, parts = scene.camera, {}
+    for ob in [cam, bpy.data.objects.get("IngeTrazo sun"), *(f[0] for f in figures), *(w["holder"] for w in _STATE.get("walkers") or ())]:
+        if ob is not None:
+            turn = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(ob.rotation_mode, "rotation_euler")
+            for prop in ("location", turn, "scale"):
+                parts["object", ob.name, prop] = (ob, prop)
+    for prop in ("type", "lens", "ortho_scale", "shift_x", "shift_y", "clip_start", "clip_end"):
+        parts["camera", prop] = (cam.data, prop)
+    for prop in ("use_dof", "focus_distance", "aperture_fstop"):
+        parts["dof", prop] = (cam.data.dof, prop)
+    for name in ("IngeTrazo sun", "IngeTrazo moon"):
+        lamp = bpy.data.objects.get(name)
+        if lamp is not None:
+            parts[name, "energy"], parts[name, "color"] = (lamp.data, "energy"), (lamp.data, "color")
+            parts[name, "hide_render"] = (lamp, "hide_render")
+    parts["exposure"] = (scene.view_settings, "exposure")
+    if hasattr(scene.view_settings, "white_balance_temperature"):
+        parts["white balance"] = (scene.view_settings, "white_balance_temperature")
+    comp = compositor_of(scene)
+    for i, tree in enumerate([*trees, *([comp] if comp is not None else [])]):
+        for node in tree.nodes:
+            if node.type == "TEX_SKY":
+                for prop in ("sun_elevation", "sun_rotation", "sun_direction"):
+                    if hasattr(node, prop):
+                        parts[i, node.name, prop] = (node, prop)
+            for n, sock in enumerate(node.inputs):
+                if not sock.is_linked and sock.type in ("VALUE", "RGBA", "VECTOR"):
+                    parts[i, node.name, n] = (sock, "default_value")
+    return parts
+
+
+#: The bounced light of a video opened in Blender is measured again each time the sun has turned this much (degrees), or the light has changed
+#: by this factor, up to so many times, and up to so many points of grid in all (they are kept in the file). With few, the shades of the sun jump
+#: from one to the next; so when they would be too many points it is their cells that get wider, up to PROBE_CELL metres, before there are fewer.
+PROBE_SUN, PROBE_LIGHT, PROBES, PROBES_POINTS, PROBE_CELL = 1.0, 1.35, 96, 8_000_000, 1.0
+#: The share of a lamp that is low that walls take and a floor does not (fitted to bounced light measured with the sun from 50 to -20 degrees).
+WALL_SHARE = 0.05
+
+
+class _light_meter:
+    """How much light falls on the place, frame by frame: a bare white floor under this scene's sky, sun and moon, in a scene of its own, so a
+    big model is not loaded for each reading. What a low sun or moon gives to walls and not to a floor is added."""
+
+    def __init__(self, scene):
+        self.of = scene
+        self.scene = s = bpy.data.scenes.new("rs meter")
+        self.lamps = [ob for ob in map(bpy.data.objects.get, ("IngeTrazo sun", "IngeTrazo moon")) if ob is not None]
+        for ob in self.lamps:
+            s.collection.objects.link(ob)
+        self.mat = bpy.data.materials.new("rs meter")
+        if hasattr(self.mat, "use_nodes"):
+            self.mat.use_nodes = True
+        nodes, links = self.mat.node_tree.nodes, self.mat.node_tree.links
+        nodes.clear()
+        white, out = nodes.new("ShaderNodeBsdfDiffuse"), nodes.new("ShaderNodeOutputMaterial")
+        white.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        links.new(white.outputs["BSDF"], out.inputs["Surface"])
+        self.mesh = bpy.data.meshes.new("rs meter")
+        self.mesh.from_pydata([(-5, -5, 0), (5, -5, 0), (5, 5, 0), (-5, 5, 0)], [], [(0, 1, 2, 3)])
+        self.mesh.materials.append(self.mat)
+        self.cam = bpy.data.cameras.new("rs meter")
+        self.cam.type, self.cam.ortho_scale = "ORTHO", 1.0
+        self.own = [bpy.data.objects.new("rs meter", d) for d in (self.mesh, self.cam)]
+        for ob in self.own:
+            s.collection.objects.link(ob)
+        self.own[1].location.z = 5.0
+        s.camera = self.own[1]
+        r = s.render
+        r.engine = scene.render.engine
+        r.resolution_x = r.resolution_y = 4
+        r.image_settings.file_format = "OPEN_EXR"
+        r.filepath = self.path = os.path.join(os.path.dirname(scene.render.filepath) or HERE, "_light.exr")
+        if hasattr(s, "eevee") and hasattr(s.eevee, "taa_render_samples"):
+            s.eevee.taa_render_samples = 16
+
+    def read(self):
+        import numpy as np
+        self.scene.world = self.of.world
+        bpy.ops.render.render(write_still=True, scene=self.scene.name)
+        img = bpy.data.images.load(self.path)
+        px = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        red, green, blue = (float(c) for c in px.reshape(-1, 4)[:, :3].mean(axis=0))
+        level = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        for ob in self.lamps:
+            if not ob.hide_render:
+                up = (ob.rotation_euler.to_matrix() @ Vector((0.0, 0.0, 1.0))).z
+                level += WALL_SHARE * ob.data.energy / math.pi * (1.0 - max(0.0, up))
+        return level
+
+    def close(self):
+        for ob in self.own:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        bpy.data.meshes.remove(self.mesh)
+        bpy.data.cameras.remove(self.cam)
+        bpy.data.materials.remove(self.mat)
+        bpy.data.scenes.remove(self.scene)
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
+def _light_along(scene, frames, put):
+    """The light of each frame (see :class:`_light_meter`), read where the sun has moved enough and gone through in between; None when the sun
+    stands still or it could not be read."""
+    import numpy as np
+    if not all("sun" in f for f in frames) or bpy.data.objects.get(BOUNCE_NAME) is None:
+        return None
+    at, last = [], None
+    for i, f in enumerate(frames):
+        d = Vector(f["sun"]["toward"])
+        if last is None or i == len(frames) - 1 or math.degrees(last.angle(d)) > (1.0 if abs(d.z) < 0.2 else 4.0):
+            at.append(i)
+            last = d
+    try:
+        meter = _light_meter(scene)
+        try:
+            levels = []
+            for i in at:
+                put(frames[i])
+                levels.append(max(1e-9, meter.read()))
+        finally:
+            meter.close()
+    except Exception as exc:                               # never lose the scene over it: the light stays as it is
+        say("light along the video not measured", exc)
+        return None
+    return [float(v) for v in np.exp(np.interp(range(len(frames)), at, np.log(levels)))]
+
+
+def _probe_frames(frames, light, most):
+    """``(at, which)``: the frames where the bounced light is measured, ``most`` of them, and for each frame the one of them that is nearest in
+    light and sun."""
+    import numpy as np
+    suns = [Vector(f["sun"]["toward"]) for f in frames]
+    down = math.sin(math.radians(MOON_SUNS[1]))            # (under it only the light left in the sky changes)
+    steps = [math.degrees(a.angle(b)) / PROBE_SUN * (0.1 if max(a.z, b.z) < down else 1.0) + abs(math.log(m / n)) / math.log(PROBE_LIGHT)
+             for a, b, m, n in zip(suns, suns[1:], light, light[1:])]
+    way = np.concatenate([[0.0], np.cumsum(steps)])
+    marks = np.linspace(0.0, way[-1], min(most, int(math.ceil(way[-1])) + 1))
+    at = sorted({int(np.abs(way - m).argmin()) for m in marks})
+    return at, [int(np.abs(way[at] - w).argmin()) for w in way]
+
+
+def _keep_bounced_light(scene, frames, light, put):
+    """EEVEE's bounced light along the video: a probe for each measure, seen only in the frames nearest to it, and as strong as the light of
+    each frame asks. Returns how many things move."""
+    size = 2.0 * bpy.data.objects[BOUNCE_NAME].scale
+    at, which = _probe_frames(frames, light, PROBES)
+    grid = (PROBES_POINTS // len(at), PROBE_CELL)
+    fit = PROBES_POINTS // math.prod(_bounce_grid(size, *grid))
+    if fit < len(at):
+        at, which = _probe_frames(frames, light, max(2, fit))
+    probes = []
+    _STATE["bounce_grid"] = grid
+    for i in at:
+        for probe in probes:                               # out of sight, and under a name that the next measure does not take away
+            probe.hide_viewport = probe.hide_render = True
+        _STATE["sun_path"]["bounce"] = None
+        put(frames[i], light=True)
+        probe = bpy.data.objects.get(BOUNCE_NAME)
+        if probe is None:                                  # (a measure that failed has said so)
+            continue
+        probe.name = f"{BOUNCE_NAME} {i + 1}"
+        probes.append(probe)
+    del _STATE["bounce_grid"]
+    if len(probes) != len(at):
+        for probe in probes[1:]:
+            bpy.data.objects.remove(probe, do_unlink=True)
+        for probe in probes[:1]:
+            probe.hide_viewport = probe.hide_render = False
+        return 0
+    moving = 0
+    for n, (i, probe) in enumerate(zip(at, probes)):
+        for prop in ("hide_viewport", "hide_render"):
+            setattr(probe, prop, False)
+            moving += _keep_moving(probe, prop, [w != n for w in which])
+        if hasattr(probe.data, "intensity"):               # (only its own frames matter: the rest stand still, with no keyframes)
+            full, own = probe.data.intensity, [j for j, w in enumerate(which) if w == n]
+            moving += _keep_moving(probe.data, "intensity", [full * light[min(max(j, own[0]), own[-1])] / light[i] for j in range(len(light))])
+    return moving
+
+
+def _curves_of(block):
+    """The curves of a data-block's animation (Blender 4.4 put them in layers, 5 took the old list away)."""
+    data = block.animation_data
+    action = data.action
+    if getattr(action, "layers", None) and getattr(data, "action_slot", None) is not None:
+        return action.layers[0].strips[0].channelbag(data.action_slot).fcurves
+    return action.fcurves
+
+
+def _continuous(prop, values):
+    """Turns as one goes on turning: no way round the other side between two frames."""
+    import numpy as np
+    if prop in ("rotation_euler", "sun_rotation"):
+        return np.unwrap(values, axis=0)
+    if prop == "rotation_quaternion":
+        signs = np.where((values[1:] * values[:-1]).sum(1) < 0.0, -1.0, 1.0)
+        values[1:] *= np.cumprod(signs)[:, None]
+    return values
+
+
+def _keep_moving(owner, prop, values):
+    """``values``, one a frame from frame 1 on, as the keyframes of ``owner.prop``; False when it does not move."""
+    import numpy as np
+    if all(v == values[0] for v in values):
+        return False
+    rna = owner.bl_rna.properties[prop]
+    steps = rna.type in ("ENUM", "BOOLEAN")                # these jump, the rest go on straight between frames
+    if rna.type == "ENUM":
+        values = [rna.enum_items[v].value for v in values]
+    table = np.array(values, dtype=np.float64).reshape(len(values), -1)
+    if not steps:
+        table = _continuous(prop, table)
+    if not owner.keyframe_insert(prop, frame=1):
+        return False
+    path = owner.path_from_id(prop)
+    for curve in [c for c in _curves_of(owner.id_data) if c.data_path == path]:
+        line = table[:, curve.array_index]
+        keep = np.ones(len(line), dtype=bool)               # (a stretch that stands still: only its ends)
+        keep[1:-1] = (line[1:-1] != line[:-2]) | (line[1:-1] != line[2:])
+        at = np.flatnonzero(keep)
+        points = curve.keyframe_points
+        points.add(len(at) - len(points))
+        points.foreach_set("co", np.stack([at + 1.0, line[at]], axis=1).astype(np.float32).ravel())
+        points.foreach_set("interpolation", np.full(len(at), 0 if steps else 1, dtype=np.int32))      # CONSTANT, LINEAR
+        curve.update()
+    return True
+
+
+def animate(scene, figures, video):
+    """The built scene made the whole video, to be worked in: every frame is set as :func:`serve` would before rendering it, and
+    what changed on the way is kept as keyframes; then the timeline and the output are the video's. EEVEE's bounced light, a
+    measure that cannot be made for every frame, is made at some of them (see :func:`_keep_bounced_light`)."""
+    job, frames, fps = _STATE["job"], video["frames"], int(video["fps"])
+    w, h = int(job["width"]), int(job["height"])
+    trees = None
+    seen = []
+
+    def put(frame, light=False):
+        if "sun" in frame:
+            move_sun(scene, frame["sun"], light)
+        set_view(scene, frame["camera"], w, h)
+        set_dof(scene, frame["camera"], _DOF["amount"], _DOF["focus"], _DOF["fstop"])
+        core["face_figures"](figures, frame["camera"])
+        if "people_time" in frame:
+            set_people_time(frame["people_time"])
+        if "water_time" in frame:
+            set_water_time(frame["water_time"])
+        if "cloud_drift" in frame:
+            move_clouds(scene, frame["cloud_drift"])
+
+    for frame in frames:
+        put(frame)
+        trees = trees or _video_trees(scene)
+        values = {}
+        for key, (owner, prop) in _video_parts(scene, figures, trees).items():
+            v = getattr(owner, prop)
+            values[key] = tuple(v) if hasattr(v, "__len__") and not isinstance(v, str) else v
+        seen.append(values)
+    light = _light_along(scene, frames, put)
+    moving = 0
+    if light:
+        moving += _keep_bounced_light(scene, frames, light, put)
+    put(frames[0], light=not light)
+    moving += sum(_keep_moving(owner, prop, [values[key] for values in seen])
+                 for key, (owner, prop) in _video_parts(scene, figures, trees or []).items())
+    for walker in _STATE.get("walkers") or ():             # their steps were timed at WALK_RATE: now at the video's rate
+        for arm in walker["arms"]:
+            try:
+                arm.hide_set(True)                         # the eye of the list: the importer draws its bones as balls, over the person
+            except RuntimeError:                           # not in this view layer
+                pass
+            for track in arm.animation_data.nla_tracks if arm.animation_data else ():
+                for strip in track.strips:
+                    strip.scale *= fps / WALK_RATE
+    for at, name in video.get("markers") or ():
+        scene.timeline_markers.new(name, frame=int(at) + 1)
+    scene.frame_start, scene.frame_end = 1, len(frames)
+    r = scene.render
+    r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
+    r.fps, r.fps_base = fps, 1.0
+    core["set_samples"](scene, int(job.get("samples", 64)))
+    if r.engine == "CYCLES":
+        r.use_persistent_data = True                       # (as the video made by Render Studio)
+        if hasattr(scene.cycles, "denoising_use_gpu"):
+            scene.cycles.denoising_use_gpu = True
+    if hasattr(r.image_settings, "media_type"):
+        r.image_settings.media_type = "VIDEO"
+    r.image_settings.file_format = "FFMPEG"
+    r.ffmpeg.format, r.ffmpeg.codec = "MPEG4", "H264"
+    r.ffmpeg.constant_rate_factor, r.ffmpeg.audio_codec = "HIGH", "NONE"
+    r.filepath = video["output"]
+    scene.frame_set(1)
+    say("animated", len(frames), "frames,", moving, "things move")
+
+
 def expert_open(scene, job):
     """Expert mode: the scene is built and left open for the person to work in (Blender runs with its window):
     the model, materials, sky, lights, camera and engine of the final render, no picture made. Its pictures are
     packed in the file, which is saved first (job «blend») so it can be opened again."""
+    if job.get("video"):
+        animate(scene, _STATE.get("figures") or [], job["video"])
     fit_vignette(scene)
     try:
         bpy.ops.file.pack_all()
     except Exception as exc:  # noqa: BLE001 - a picture that cannot be packed stays a link
         say("warning", "pictures not packed:", exc)
     if job.get("blend"):
-        bpy.ops.wm.save_as_mainfile(filepath=job["blend"])
+        bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=bool(job.get("video")))
         say("blend", job["blend"])
     after = os.environ.get("RENDER_STUDIO_EDIT_AFTER")
     if after:                                          # tests: the edits of a person, then save and close
@@ -7127,7 +7443,8 @@ def expert_open(scene, job):
     tries = {"n": 0}
 
     def look_through_camera():
-        """Once the window is there: every 3D view looks through the scene's camera, in Material Preview.
+        """Once the window is there: every 3D view looks through the scene's camera, in Material Preview with
+        the scene's own light and sky.
         Tried again every half second (the window may not be ready yet) and said, so a failure shows."""
         tries["n"] += 1
         found = looking = 0
@@ -7145,6 +7462,7 @@ def expert_open(scene, job):
                     if scene.camera is not None and bpy.context.scene.camera is None:
                         bpy.context.window.scene.camera = scene.camera
                     space.shading.type = "MATERIAL"
+                    space.shading.use_scene_world = space.shading.use_scene_lights = True      # (its own sky and sun, not this view's studio light)
                     space.region_3d.view_perspective = "CAMERA"
                     if space.region_3d.view_perspective != "CAMERA":
                         with bpy.context.temp_override(window=win, area=area, region=region):
@@ -8039,6 +8357,23 @@ def save_depth(scene, png, distances=True, materials=True, light=False, held=Non
         r.resolution_percentage = keep
 
 
+class english_names:
+    """While the scene is made: what is new keeps its English name. The person's Blender may translate the names of new data («Rerefons» for
+    «Background»), and IngeTrazo's script finds the sky's nodes by theirs. The preference is left as it was."""
+
+    def __enter__(self):
+        self.view = bpy.context.preferences.view
+        self.kept = getattr(self.view, "use_translate_new_dataname", None)
+        if self.kept:
+            self.view.use_translate_new_dataname = False
+        return self
+
+    def __exit__(self, *_exc):
+        if self.kept:
+            self.view.use_translate_new_dataname = True
+        return False
+
+
 def main():
     job = core["load_job"]()
     if job.get("expert") and not bpy.app.background:
@@ -8046,8 +8381,9 @@ def main():
         # (no active object: the ground and others fail): the scene is built once the loop runs.
         def build_open():
             try:
-                scene, _figures = build(job)
-                expert_open(scene, job)
+                with english_names():
+                    scene, _figures = build(job)
+                    expert_open(scene, job)
             except Exception as exc:  # noqa: BLE001 - said, the window stays
                 import traceback
                 say("error", exc)
@@ -8059,10 +8395,12 @@ def main():
             return None
         bpy.app.timers.register(build_open, first_interval=1.0, persistent=True)
         return
-    scene, figures = build(job)
     if job.get("expert"):
-        expert_open(scene, job)
+        with english_names():
+            scene, _figures = build(job)
+            expert_open(scene, job)
         return
+    scene, figures = build(job)
     if job.get("serve"):
         serve(scene, figures)
         return
