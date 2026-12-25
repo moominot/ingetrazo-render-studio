@@ -83,14 +83,22 @@ ok(np.abs(shot(scene, "again") - moved).mean() < 0.01, "the order of the frames 
 scene, _f = ns["build"](job(None, "night")); still = shot(scene, "still"); still_ev = scene.view_settings.exposure
 scene, _f = ns["build"](job(NOON, night_too=True))
 ok(move(scene, NOON) and np.abs(shot(scene, "noon2") - noon).mean() < 0.01, "a video that will go into the night starts as the day it is")
-means, evs = [], []
-for el in (0, -3, -5, -7, -20):
-    move(scene, toward(el, 300)); means.append(float(shot(scene, "step").mean())); evs.append(round(scene.view_settings.exposure, 2))
+means, floor, evs = [], [], []
+for el in (0, -1.5, -3, -5, -20):
+    move(scene, toward(el, 300)); a = shot(scene, "step"); means.append(float(a.mean())); floor.append(float(a[4:20].mean()))      # (rows go up)
+    evs.append(round(scene.view_settings.exposure, 2))
 night = shot(scene, "night")
 print("means", [round(m, 3) for m in means], "exposures", evs)
 ok(np.abs(night - still).mean() < 0.02, f"at night it is the Night look's picture ({np.abs(night - still).mean():.3f}; means {night.mean():.3f}, {still.mean():.3f})")
 ok(abs(scene.view_settings.exposure - still_ev) < 0.15, f"with its exposure ({scene.view_settings.exposure:.2f}, {still_ev:.2f})")
-ok(max(means[1:]) < 1.2 * means[1], "it does not light up again on the way")
+ok(all(b < 1.05 * a for a, b in zip(means, means[1:])), "it does not light up again on the way")
+ok(min(floor) > 0.8 * floor[-1], f"nor is the ground darker at dusk than at night ({[round(f, 3) for f in floor]})")
+for look in ("overcast", "golden_hour"):
+    scene, _f = ns["build"](job(NOON, look, night_too=True)); means = []
+    for el in (0, -1.5, -3, -20):
+        move(scene, toward(el, 300)); means.append(float(shot(scene, "step").mean()))
+    ok(all(b < 1.1 * a for a, b in zip(means, means[1:])), f"nor with {look} ({[round(m, 3) for m in means]})")
+scene, _f = ns["build"](job(NOON, night_too=True))
 move(scene, NOON)
 ok(np.abs(shot(scene, "noon3") - noon).mean() < 0.01, "and the day comes back")
 
