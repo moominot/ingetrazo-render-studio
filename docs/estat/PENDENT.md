@@ -8,11 +8,11 @@ Actualitzat el 24-12-2026 (Render Studio 0.39.0 publicada el 24-12-2026 i Biblio
 |---|---|---|---|
 | Render Studio | `render_studio/` | `moominot/ingetrazo-render-studio` | 0.39.0 (24-12-2026) |
 | Render Studio 360 Tour | `visita_virtual/` | `moominot/ingetrazo-render-studio-tour` | 0.5.0 |
-| Render Studio Library | `asset_manager/` | `moominot/ingetrazo-skp-dc-import` | 0.10.0 (22-12-2026) |
-| Components dinàmics | `dc_tools/` | el mateix | 0.3.9 |
-| Fitxers .skp | `skp_dc_import/` | el mateix | 0.9.0 |
+| Render Studio Library | `asset_manager/` | `moominot/ingetrazo-asset-library` | 0.10.0 (22-12-2026) |
+| Components dinàmics (retirada) | `dc_tools/` | `moominot/ingetrazo-skp-dc-import` | 0.3.9 |
+| Fitxers .skp (retirada) | `skp_dc_import/` | el mateix | 0.9.0 |
 
-Als dos repositoris, `main` és la branca bona.
+A tots els repositoris, `main` és la branca bona.
 
 ## Enllaç amb la Biblioteca (publicat a la 0.38.0)
 

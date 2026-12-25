@@ -2,7 +2,7 @@
 
 Estil visual i d'ús que s'ha anat decidint amb Render Studio (novembre de 2026) i que ha agradat. Serveix de referència per millorar la resta d'extensions. El codi de referència viu és la carpeta `render_studio/` del repositori `moominot/ingetrazo-render-studio`; a `codi/` n'hi ha una còpia simplificada per reutilitzar, i a `imatges/` com es veu (algunes imatges són d'abans dels darrers retocs: si no coincideixen, mana el codi).
 
-La còpia **mestra** d'aquesta guia és al repositori de Render Studio (`docs/estil/`); la del repositori `ingetrazo-skp-dc-import` n'és una còpia. Si canvieu un criteri, actualitzeu-les totes dues.
+La còpia **mestra** d'aquesta guia és al repositori de Render Studio (`docs/estil/`); la del repositori `ingetrazo-asset-library` n'és una còpia. Si canvieu un criteri, actualitzeu-les totes dues.
 
 ## 1. Principis
 

@@ -1,6 +1,6 @@
 # Render Studio per a IngeTrazo
 
-Extensió de renders fotogràfics (carpeta `render_studio/`) que fa servir el Blender d'IngeTrazo. L'altre repositori de les extensions és `moominot/ingetrazo-skp-dc-import` (Render Studio Library, components dinàmics i fitxers .skp).
+Extensió de renders fotogràfics (carpeta `render_studio/`) que fa servir el Blender d'IngeTrazo. La Render Studio Library és a `moominot/ingetrazo-asset-library`; `moominot/ingetrazo-skp-dc-import` només guarda les extensions retirades (components dinàmics i fitxers .skp).
 
 ## Com treballar amb l'usuari
 
