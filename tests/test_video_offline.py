@@ -51,6 +51,9 @@ class App:
 QSettings().setValue("render_studio/output_mode", "view")
 QSettings().setValue("render_studio/video_fps", 24)
 QSettings().setValue("render_studio/video_water", False)
+QSettings().setValue("render_studio/video_clouds", False)
+QSettings().setValue("render_studio/video_sun", False)
+QSettings().setValue("render_studio/video_cloud_speed", "normal")
 cache = Path(tempfile.mkdtemp())
 rb.work_base = lambda: cache / "render"                      # never this computer's own render folder
 app = App(); scene = app.scene
@@ -228,6 +231,100 @@ ok(times == [i / 24 for i in range(len(times))], "each frame at its own instant"
 ok(run.requests[0]["camera"] == run.requests[1]["camera"], "…with the pause's same camera")
 tab.water.setChecked(False)
 ok(str(QSettings().value("render_studio/video_water")).lower() == "false", "the choice is remembered")
+
+# -- moving clouds -----------------------------------------------------------------------------
+ok(tab.clouds.isVisibleTo(tab) and not tab.clouds.isChecked() and not tab.clouds_speed.isVisibleTo(tab),
+   "«Cloud movement» is offered, unticked, without its speed")
+ok(all("cloud_drift" not in r for r in run.requests), "unticked: no frame moves them")
+first = scene.saved_views[0].extras["render_studio"]
+first["look"], first["hdri"], first["backdrop"] = "clear", None, None
+first["sliders"]["clouds"] = 0.0
+tab.clouds.setChecked(True)
+ok(tab.clouds_note.isVisibleTo(tab) and not tab.clouds_speed.isVisibleTo(tab), "the first scene's sky has none: it says so")
+run = make()
+ok(len(run.requests) < len(run.order), "…and the pauses are still rendered once")
+first["sliders"]["clouds"] = 0.4
+tab._video_summary()
+ok(not tab.clouds_note.isVisibleTo(tab) and tab.clouds_speed.isVisibleTo(tab), "with clouds: their speed")
+log.unlink()
+run = make()
+drift = [r["cloud_drift"] for r in run.requests]
+ok(results and results[0][0] == "done" and len(run.requests) == len(run.order) == renders(), "every frame is rendered, pauses too")
+ok(drift[0] == [0.0, 0.0, 0.0] and all(a != b for a, b in zip(drift, drift[1:])), "from the still picture's sky, each frame further")
+far = lambda d: (d[0] ** 2 + d[1] ** 2) ** 0.5
+ok(abs(far(drift[24]) - V.CLOUD_SPEEDS["normal"]) < 1e-4, f"at the speed chosen ({far(drift[24]):.4f} in a second)")
+tab.clouds_speed.setCurrentIndex(tab.clouds_speed.findData("fast"))
+run = make()
+ok(abs(far(run.requests[24]["cloud_drift"]) - V.CLOUD_SPEEDS["fast"]) < 1e-4, "faster")
+wx, wy = V.wind_of({"eye": [0, -10, 5], "target": [0, 0, 0]})
+ok(wx > 0.8 and wy < 0 and abs(wx * wx + wy * wy - 1) < 1e-9, "looking north, from left to right and towards the viewer")
+base = {"look": "clear", "sliders": {"clouds": 0.3}}
+ok(V.has_clouds(base) and not V.has_clouds({**base, "hdri": {"path": "a.hdr"}}) and not V.has_clouds({**base, "backdrop": {"path": "a.png"}})
+   and V.has_clouds({"look": "overcast", "sliders": {"clouds": 0.0}}), "a sky of its own (360°, picture) has none of ours; an overcast one always")
+tab.clouds.setChecked(False)
+ok(str(QSettings().value("render_studio/video_clouds")).lower() == "false" and QSettings().value("render_studio/video_cloud_speed") == "fast",
+   "the choices are remembered")
+
+# -- the sun from one scene's hour to the next one's ---------------------------------------------
+views = scene.saved_views
+for v, hour in zip(views, (10, 10, 10)):
+    v.shadows = {"enabled": True, "month": 6, "day": 21, "hour": hour, "minute": 0}
+ok(not tab.sun_moves.isChecked() and not tab.sun_note.isVisibleTo(tab), "«Sun movement» is offered, unticked")
+tab.sun_moves.setChecked(True)
+ok(tab.sun_note.isVisibleTo(tab) and "same" in tab.sun_note.text(), f"all at the same hour: it says so ({tab.sun_note.text()})")
+run = make()
+ok(all("sun" not in r for r in run.requests), "…and nothing moves")
+for v, hour in zip(views, (9, 12, 11)):
+    v.shadows["hour"] = hour
+tab._video_summary()
+ok(not tab.sun_note.isVisibleTo(tab), "different hours: nothing to say")
+log.unlink()
+run = make()
+up = [run.requests[i]["sun"]["toward"][2] for i in run.order]
+ok(results and results[0][0] == "done" and len(run.requests) == renders() < len(run.order) == 61, f"a pause is still one picture ({renders()} of 61)")
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+def angle(a, b): return __import__("math").degrees(__import__("math").acos(min(1.0, sum(x * y for x, y in zip(a, b)))))
+from core import sun as core_sun
+def real(v):
+    keep, scene.shadows = scene.shadows, core_sun.ShadowSettings.from_dict(v.shadows)
+    try: return rb.sun_toward(scene)
+    finally: scene.shadows = keep
+ok(angle(job["sun"], run.requests[0]["sun"]["toward"]) < 0.1, "it starts at the first scene's sun")
+ok(angle(real(views[1]), run.requests[run.order[30]]["sun"]["toward"]) < 0.1 and angle(real(views[2]), run.requests[-1]["sun"]["toward"]) < 0.1,
+   "in each scene's pause, its own; at the end, the last one's")
+steps = [angle(run.requests[a]["sun"]["toward"], run.requests[b]["sun"]["toward"]) for a, b in zip(run.order, run.order[1:])]
+ok(max(steps) < 8 and max(steps[:11]) < 0.1, f"it moves only while the camera glides, without jumps ({max(steps):.1f}° at most)")
+ok(all(abs(sum(s for s, _d in r["sun"]["metered"]) - 1) < 1e-5 for r in run.requests), "each exposure is a mix of measured ones")
+views[1].shadows.update(month=12)
+far_dates = V.suns_of(views, scene, 24)
+ok(max(angle(a["toward"], b["toward"]) for a, b in zip(far_dates, far_dates[1:])) < 12, "from June to December: straight, no days and nights")
+views[1].shadows.update(month=6, hour=23)
+night = V.suns_of(views, scene, 24)
+ok(night[30]["toward"][2] < 0 and night[0]["toward"][2] > 0, "a scene at night: the sun goes under the horizon")
+run = make()
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+ok(run.sun and job["ambience"] == "day" and "stars" in job["studio"].get("night_look", {}), "…and the job brings the night it goes into")
+views[1].shadows.update(hour=12); views[0].shadows.update(hour=4)
+kept = scene.shadows.to_dict()
+run = make()
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+ok(run.sun and job["ambience"] == "day" and job["sun"][2] > 0.2 and run.requests[0]["sun"]["toward"][2] < 0,
+   "a video that starts in the dark: a day is built, and its first frame is the night")
+ok(scene.shadows.to_dict() == kept, "the drawing's hour is as it was")
+first["look"] = "overcast"
+run = make()
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+ok(run.sun and job["ambience"] == "overcast" and job["sun"][2] > 0.2, "an overcast day too")
+first["look"] = "clear"
+for v, hour in zip(views, (1, 2, 3)): v.shadows.update(month=6, hour=hour)
+run = make()
+job = json.loads((run.job_dir / "job.json").read_text(encoding="utf-8"))
+ok(not run.sun and job["ambience"] == "night", "all of it in the dark: the still night of always")
+views[0].shadows.update(hour=9)
+first["look"] = "night"; tab._video_summary()
+ok(tab.sun_note.isVisibleTo(tab) and "night" in tab.sun_note.text(), "the Night look has no sun to move: it says so")
+first["look"] = "clear"
+tab.sun_moves.setChecked(False)
 
 # -- how long it will take --------------------------------------------------------------------
 ok(not win.go_btn.isVisibleTo(win), "a short video asks nothing")

@@ -2,7 +2,8 @@
 """The scenes as a video rendered by Blender: the camera glides from one ticked scene to the next, with the times of
 IngeTrazo's Camera ▸ Animation (``core.scene_animation``), and Blender renders every frame.
 
-Only the camera moves: the model, the layers, the section, the sun and the look are the FIRST ticked scene's.
+Only the camera moves: the model, the layers, the section, the sun and the look are the FIRST ticked scene's. The water, the
+clouds and the people of the Library can move too, if asked, and the sun go from each scene's hour to the next one's.
 
 1. **Prepare** (the drawing is needed): the model and the look are written once, with the camera of every frame and,
    if the style draws outlines, their picture for each. Then the drawing goes back to how it was.
@@ -18,9 +19,11 @@ nothing changed. The planning is plain Python.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import json
 import logging
+import math
 import shutil
 import time
 from pathlib import Path
@@ -97,6 +100,151 @@ def has_water(scene, specs) -> bool:
     return any(s and s.get("type") == "water" and
                (float(s.get("bump", 0.0)) > 0.0 or float(s.get("waves", 0.5)) > 0.0)
                for s in materials.with_detected(scene, specs).values())
+
+
+#: How far the wind carries the clouds, in heights of the cloud ceiling a second. Real ones are at about 0.01, which a video of
+#: some seconds does not show: even the slow one is quicker.
+CLOUD_SPEEDS = {"slow": 0.02, "normal": 0.06, "fast": 0.2}
+DEFAULT_CLOUD_SPEED = "normal"
+CLOUD_CHANGE = 0.12     # how much they change shape, for as far as they go
+
+
+def has_clouds(settings: dict) -> bool:
+    """Whether the sky of these settings (the panel's, see settings_store) is one with clouds of its own."""
+    from . import see_through
+    pano = (settings.get("hdri") or {}).get("path")
+    if settings.get("backdrop") or (pano and not see_through.clear_sky(pano)):
+        return False
+    return settings.get("look") == "overcast" or float((settings.get("sliders") or {}).get("clouds") or 0.0) > 0.0
+
+
+def wind_of(camera: dict) -> tuple:
+    """Where the wind blows, a level unit vector: across the first frame's view, from left to right, and a little towards it."""
+    dx, dy = (float(camera["target"][i]) - float(camera["eye"][i]) for i in (0, 1))
+    n = math.hypot(dx, dy)
+    dx, dy = (dx / n, dy / n) if n > 1e-9 else (0.0, 1.0)      # (straight down: as if looking north)
+    x, y = dy - 0.4 * dx, -dx - 0.4 * dy
+    n = math.hypot(x, y)
+    return x / n, y / n
+
+
+def cloud_drift(wind: tuple, speed: str, seconds: float) -> list:
+    """What Blender moves the clouds by, ``seconds`` into the video (studio_scene.move_clouds)."""
+    far = CLOUD_SPEEDS.get(speed, CLOUD_SPEEDS[DEFAULT_CLOUD_SPEED]) * seconds
+    return [round(wind[0] * far, 6), round(wind[1] * far, 6), round(CLOUD_CHANGE * far, 6)]
+
+
+#: The exposure is measured this often along the sun's way, in degrees, and at most so many times between two scenes.
+SUN_STEP, SUN_STEPS = 8.0, 12
+
+
+def hours_of(views, scene) -> list:
+    """[(day of the year, minute of the day, time zone)] of each scene: its own date and hour, or those of the one before."""
+    from core import sun
+    lon = getattr(getattr(scene, "georef", None), "lon", None)
+    zone = sun.default_utc_offset(sun.DEFAULT_LON if lon is None else lon)
+    kept, out = getattr(scene, "shadows", None) or sun.ShadowSettings(), []
+    for v in views:
+        if getattr(v, "shadows", None):
+            kept = sun.ShadowSettings.from_dict(v.shadows)
+        try:
+            day = _dt.date(_dt.date.today().year, kept.month, kept.day)
+        except ValueError:                             # the 29th of February
+            day = _dt.date(_dt.date.today().year, kept.month, 28)
+        out.append((day.timetuple().tm_yday, kept.hour * 60 + kept.minute, kept.utc_offset if kept.utc_offset is not None else zone))
+    return out
+
+
+def hours_change(views, scene) -> bool:
+    return len(set(hours_of(views, scene))) > 1
+
+
+def sun_moves(settings: dict) -> bool:
+    """Whether the sun of these settings can move: not a night's, nor one that comes from a 360° background."""
+    from . import see_through
+    hdri = settings.get("hdri") or {}
+    if hdri.get("path") and hdri.get("light", True) and not see_through.clear_sky(hdri["path"]):
+        return False
+    return settings.get("look") != "night"
+
+
+def sun_at(scene, day: float, minute: float, zone: float) -> tuple:
+    """Unit vector towards the sun, in the model's axes, also when it is under the horizon. ``day`` and ``minute`` may have a
+    fraction: the sun does not jump from one day to the next."""
+    from core import sun
+    datum = getattr(scene, "georef", None)
+    lat, lon = getattr(datum, "lat", None), getattr(datum, "lon", None)
+    if lat is None or lon is None:
+        lat, lon = sun.DEFAULT_LAT, sun.DEFAULT_LON
+    whole = math.floor(day)
+    start = _dt.datetime(_dt.date.today().year, 1, 1) + _dt.timedelta(minutes=minute - 60.0 * zone)
+    vectors = []
+    for d in (whole, whole + 1):
+        el, az = (math.radians(a) for a in sun.solar_position(lat, lon, start + _dt.timedelta(days=d - 1)))
+        vectors.append((math.cos(el) * math.sin(az), math.cos(el) * math.cos(az), math.sin(el)))
+    f = day - whole
+    v = [a + (b - a) * f for a, b in zip(*vectors)]
+    n = math.sqrt(sum(c * c for c in v)) or 1.0
+    return tuple(sun.turn_sun_to_model(scene, tuple(c / n for c in v)))
+
+
+def suns_of(views, scene, fps: int) -> list:
+    """The sun of every frame, for Blender (studio_scene.move_sun): it goes from a scene's hour to the next one's while the camera
+    glides, as gently, and waits with it. The clock runs straight from one to the other, backwards if the next is earlier; the
+    date and the hour go apart, so a change of month is no month of days and nights."""
+    from core.scene_animation import ease
+    glide, pause = timing(scene)
+    hours, total = hours_of(views, scene), length(len(views), scene, fps)[1]
+
+    def between(leg, u):
+        a, b = hours[leg], hours[min(leg + 1, len(hours) - 1)]
+        return sun_at(scene, *(x + (y - x) * u for x, y in zip(a, b)))
+
+    keys = []                                            # of each leg: the suns whose exposure is measured
+    for leg in range(max(1, len(hours) - 1)):
+        line = [between(leg, i / 48) for i in range(49)]
+        way = sum(math.degrees(math.acos(max(-1.0, min(1.0, sum(p * q for p, q in zip(a, b)))))) for a, b in zip(line, line[1:]))
+        n = max(1, min(SUN_STEPS, math.ceil(way / SUN_STEP - 0.01)))
+        keys.append([between(leg, i / n) for i in range(n + 1)])
+    out = []
+    for i in range(total):
+        t = i / fps - pause
+        leg = min(int(t // (glide + pause)), len(hours) - 2) if t > 0 and glide + pause > 0 else 0
+        into = t - leg * (glide + pause)
+        u = 0.0 if into <= 0 else 1.0 if into >= glide else ease(into / glide)
+        n = len(keys[leg]) - 1
+        k = min(int(u * n), n - 1)
+        f = u * n - k
+        out.append({"toward": [round(v, 6) for v in between(leg, u)],
+                    "metered": [[round(share, 6), [round(v, 6) for v in keys[leg][j]]] for share, j in ((1.0 - f, k), (f, k + 1))
+                                if share > 1e-6]})
+    return out
+
+
+#: Below this height (the sine of 3° under the horizon) the video goes into the night.
+NIGHTFALL = -0.052
+
+
+class daylight:
+    """While the job is written: the drawing at midday of its date, for a video that starts in the dark. Blender builds a day, and
+    each frame says how much of the night there is."""
+
+    def __init__(self, scene, wanted: bool):
+        self.scene, self.wanted, self.kept = scene, wanted, None
+
+    def __enter__(self):
+        sh = getattr(self.scene, "shadows", None)
+        if self.wanted and sh is not None:
+            from . import sun_site
+            noon = sun_site.info(sun_site.site(self.scene))["noon"]
+            self.kept = (sh.hour, sh.minute)
+            sh.hour, sh.minute = noon // 60, noon % 60
+        return self
+
+    def __exit__(self, *exc):
+        if self.kept is not None:
+            self.scene.shadows.hour, self.scene.shadows.minute = self.kept
+        return False
 
 
 def even(n: int) -> int:
@@ -218,17 +366,31 @@ class VideoRun(QObject):
         self.job_dir.mkdir(parents=True, exist_ok=True)
         out = output.clean({"size": "custom", "height": self.height, "format": "png", "outlines": False})
         from .panel import write_studio_job
-        job, script = write_studio_job(
-            app.scene, cameras[0], self.job_dir,
-            panel.preset.currentData(), panel.slider_values(),
-            engine=self.engine, quality=quality, width=self.width, height=self.height, serve=True,
-            hdri=panel.hdri_settings(), backdrop=panel.backdrop_settings(), flat=panel.flat_settings(),
-            shadows=panel.shadow_settings(), fine=panel.fine_settings(), ground=panel.ground.isChecked(),
-            ground_material=panel.ground_material_settings(), ground_look=panel.ground_look_settings(),
-            skyline=panel.skyline_settings(), style=panel.style_settings(), lines=None,
-            ground_shadow=panel.ground_shadow.isChecked(), materials=panel.material_specs(), output=out,
-            doc_path=panel.doc_path(), section_opts=panel.section_tab.settings(),
-            viewport=getattr(app, "viewport", None), walkers=panel.output_tab.walking())
+        suns = []
+        if panel.output_tab.sun_motion() and sun_moves(panel.settings_dict()) and hours_change(self.views, app.scene):
+            suns = suns_of(self.views, app.scene, self.fps)
+        day = next((s["toward"] for s in suns if s["toward"][2] > 0.0), None)       # what Blender builds is one
+        if day is None:
+            suns = []                                        # a video all of it in the dark: the night of always
+        elif suns[0]["toward"][2] <= 0.0:
+            day = max((s["toward"] for s in suns), key=lambda d: d[2])
+        with daylight(app.scene, bool(suns) and suns[0]["toward"][2] <= 0.0):
+            job, script = write_studio_job(
+                app.scene, cameras[0], self.job_dir,
+                panel.preset.currentData(), panel.slider_values(),
+                engine=self.engine, quality=quality, width=self.width, height=self.height, serve=True,
+                hdri=panel.hdri_settings(), backdrop=panel.backdrop_settings(), flat=panel.flat_settings(),
+                shadows=panel.shadow_settings(), fine=panel.fine_settings(), ground=panel.ground.isChecked(),
+                ground_material=panel.ground_material_settings(), ground_look=panel.ground_look_settings(),
+                skyline=panel.skyline_settings(), style=panel.style_settings(), lines=None,
+                ground_shadow=panel.ground_shadow.isChecked(), materials=panel.material_specs(), output=out,
+                doc_path=panel.doc_path(), section_opts=panel.section_tab.settings(),
+                viewport=getattr(app, "viewport", None), walkers=panel.output_tab.walking(),
+                night_too=any(s["toward"][2] < NIGHTFALL for s in suns))
+        if suns:                                             # (an overcast look says no sun of its own; it moves the same)
+            data = json.loads(job.read_text(encoding="utf-8"))
+            data["sun"] = list(day)
+            job.write_text(json.dumps(data, indent=2), encoding="utf-8")
         self.job, self.script = job, script
         from . import walkers as _walk
         walk = panel.output_tab.walking() and bool(_walk.shown_walkers(app.scene))
@@ -245,14 +407,25 @@ class VideoRun(QObject):
             self.requests.append(req)
         self.camera_of = list(range(len(cameras)))           # of each request
         water = panel.output_tab.water_motion() and has_water(app.scene, panel.material_specs())
-        if water or walk:
-            # moving water: no two frames are alike, the pauses' neither; each has its own instant
-            self.camera_of = list(self.order)
-            self.requests = [dict(self.requests[c], **({"water_time": i / self.fps} if water else {}),
-                                  **({"people_time": i / self.fps} if walk else {})) for i, c in enumerate(self.order)]
-            self.order = list(range(len(self.requests)))
+        clouds = panel.output_tab.cloud_motion() and has_clouds(panel.settings_dict())
+        wind, speed = wind_of(self.requests[0]["camera"]), panel.output_tab.cloud_speed()
+        sun = bool(suns)
+        if water or walk or clouds or sun:
+            # something moves: no two frames are alike, the pauses' neither; each has its own instant
+            frames = [dict(self.requests[c], **({"water_time": i / self.fps} if water else {}),
+                           **({"people_time": i / self.fps} if walk else {}),
+                           **({"cloud_drift": cloud_drift(wind, speed, i / self.fps)} if clouds else {}),
+                           **({"sun": suns[i]} if sun else {})) for i, c in enumerate(self.order)]
+            cameras_order, self.requests, self.camera_of, self.order = self.order, [], [], []
+            for c, req in zip(cameras_order, frames):
+                if not self.requests or req != self.requests[-1]:        # (with only the sun moving, a pause is still one picture)
+                    self.requests.append(req)
+                    self.camera_of.append(c)
+                self.order.append(len(self.requests) - 1)
         self.water = bool(water)
         self.walk = bool(walk)
+        self.clouds = bool(clouds)
+        self.sun = bool(sun)
         self.quality_name, self.quality = panel.quality.currentText(), quality
         self._keep_frames()
         self.queue = [i for i in range(len(self.requests)) if not self.frame_path(i).is_file()]
@@ -414,6 +587,8 @@ class VideoRun(QObject):
             ways.append(tr("no water movement"))
         if getattr(self, "walk", False):
             ways.append(tr("no people walking"))
+        if getattr(self, "clouds", False):
+            ways.append(tr("no cloud movement"))
         if self.fps > DEFAULT_FPS:
             ways.append(tr("fewer frames per second"))
         return "\n\n".join([

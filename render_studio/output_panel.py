@@ -286,6 +286,41 @@ class OutputTab(QWidget):
         self.walkers.setChecked(str(st.value(_SETTINGS + "video_walkers", "true")).lower() == "true")
         self.walkers.toggled.connect(lambda on: QSettings().setValue(_SETTINGS + "video_walkers", bool(on)))
         vb.addWidget(self.walkers)
+        self.clouds = QCheckBox("Cloud movement")
+        self.clouds.setToolTip("The wind carries the clouds of the sky across the video, and they change shape on the way. Every "
+                               "frame is then rendered, pauses too, so it takes longer. Not with a 360° background or a fixed "
+                               "picture, which have a sky of their own.")
+        self.clouds.setChecked(str(st.value(_SETTINGS + "video_clouds", "false")).lower() == "true")
+        self.clouds.toggled.connect(self._clouds_chosen)
+        vb.addWidget(self.clouds)
+        self.clouds_speed_label = QLabel("Cloud speed")
+        vb.addWidget(self.clouds_speed_label)
+        self.clouds_speed = QComboBox()
+        for key, name in (("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")):
+            self.clouds_speed.addItem(name, key)
+        kept = self.clouds_speed.findData(str(st.value(_SETTINGS + "video_cloud_speed", video.DEFAULT_CLOUD_SPEED)))
+        self.clouds_speed.setCurrentIndex(kept if kept >= 0 else self.clouds_speed.findData(video.DEFAULT_CLOUD_SPEED))
+        self.clouds_speed.currentIndexChanged.connect(
+            lambda _i: QSettings().setValue(_SETTINGS + "video_cloud_speed", self.cloud_speed()))
+        self.clouds_speed.setToolTip("Slow is already quicker than most real skies, so that it shows in a few seconds; fast is a "
+                                     "time-lapse.")
+        _shrinkable(self.clouds_speed)
+        vb.addWidget(self.clouds_speed)
+        self.clouds_note = QLabel("The sky of the first ticked scene has no clouds.")
+        self.clouds_note.setWordWrap(True)
+        self.clouds_note.setStyleSheet("color: gray; font-size: 11px")
+        vb.addWidget(self.clouds_note)
+        self.sun_moves = QCheckBox("Sun movement")
+        self.sun_moves.setToolTip("When the ticked scenes have different hours or dates, the sun, its shadows and the colour of the "
+                                  "sky go from each one's to the next one's while the camera glides. Unticked, the whole video has "
+                                  "the first scene's hour. If the sun sets on the way, night falls, with its stars and its moonlight.")
+        self.sun_moves.setChecked(str(st.value(_SETTINGS + "video_sun", "false")).lower() == "true")
+        self.sun_moves.toggled.connect(self._sun_chosen)
+        vb.addWidget(self.sun_moves)
+        self.sun_note = QLabel("")
+        self.sun_note.setWordWrap(True)
+        self.sun_note.setStyleSheet("color: gray; font-size: 11px")
+        vb.addWidget(self.sun_note)
         self.video_note = QLabel("")
         self.video_note.setWordWrap(True)
         self.video_note.setStyleSheet("color: gray; font-size: 11px")
@@ -578,6 +613,46 @@ class OutputTab(QWidget):
     def walking(self) -> bool:
         return self.walkers.isChecked()
 
+    def cloud_motion(self) -> bool:
+        return self.clouds.isChecked()
+
+    def cloud_speed(self) -> str:
+        return self.clouds_speed.currentData() or video.DEFAULT_CLOUD_SPEED
+
+    def sun_motion(self) -> bool:
+        return self.sun_moves.isChecked()
+
+    def _sun_chosen(self, on: bool) -> None:
+        QSettings().setValue(_SETTINGS + "video_sun", bool(on))
+        self._clouds_summary()
+
+    def _clouds_chosen(self, on: bool) -> None:
+        QSettings().setValue(_SETTINGS + "video_clouds", bool(on))
+        self._clouds_summary()
+
+    def _clouds_summary(self) -> None:
+        """The speed of the clouds only when they move; and said when the clouds or the sun ticked have nothing to move in the
+        ticked scenes (the sky of the video is the first one's)."""
+        there, why = True, ""
+        try:
+            from .bulk_render import scene_settings
+            views = self.chosen_views() if not self._scenes_stale else []
+            settings = self.panel.settings_dict()
+            first = scene_settings(settings, views[0]) if views else settings
+            there = video.has_clouds(first)
+            if not video.sun_moves(first):
+                why = tr("The first ticked scene has no sun to move: it is a night, or its 360° background lights it.")
+            elif views and not video.hours_change(views, self.panel.app.scene):
+                why = tr("The ticked scenes all have the same date and hour.")
+        except Exception:  # noqa: BLE001 - cannot tell (the panel is being built): offer it
+            pass
+        on = self.clouds.isChecked()
+        self.clouds_speed_label.setVisible(on and there)
+        self.clouds_speed.setVisible(on and there)
+        self.clouds_note.setVisible(on and not there)
+        self.sun_note.setText(why)
+        self.sun_note.setVisible(bool(why) and self.sun_moves.isChecked())
+
     def _fps_chosen(self, _i) -> None:
         QSettings().setValue(_SETTINGS + "video_fps", self.video_fps())
         self._video_summary()
@@ -607,6 +682,7 @@ class OutputTab(QWidget):
             self.walkers.setVisible(bool(_walk.shown_walkers(scene)))
         except Exception:  # noqa: BLE001 - cannot tell: offer it
             self.walkers.setVisible(True)
+        self._clouds_summary()
         try:
             glide, pause = video.timing(scene)
             seconds, frames = video.length(count, scene, self.video_fps())
@@ -672,6 +748,8 @@ class OutputTab(QWidget):
         super().showEvent(ev)
         if self._scenes_stale and not self.mode_view.isChecked():
             self.refresh_scenes()
+        else:
+            self._video_summary()                 # (the sky may have changed in another tab)
 
     def _remember_autosave(self, *_a) -> None:
         st = QSettings()
