@@ -1,5 +1,5 @@
 """Who walks in a video treads on the ground (studio_scene.place_walkers) in a REAL Blender: a cycle that runs above its own
-floor is brought down to it, all along the video, and one that is right is not touched.
+floor is brought down to it, all along the video, and one that is right is not touched. Nor does it leave a patch of light where it started.
 
 Run:  python tests/test_walkers_ground_bpy.py <IngeTrazo source> <out dir> [<walk folder of ingetrazo-persones>]
 (a Python with ``bpy``)
@@ -81,6 +81,21 @@ for floor in (0.0, 3.0):
     ok(np.allclose(high, high2, atol=0.01), "and so does a second one of the same file")
     ok(abs(right.min()) < 0.2, "the right one is left as it was (%.1f cm)" % right.min())
     ok(abs(sunk.min() + 2.0) < 0.2, "and so is one a little sunk (%.1f cm)" % sunk.min())
+
+# EEVEE's bounced light: who walks makes no grid of its own round where it starts (a darker rectangle on the floor)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.camera = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+scene.collection.objects.link(scene.camera)
+ns["place_walkers"](scene, [entry(*files[0], 0, 0.0), entry(*files[1], 9, 0.0)])
+bpy.context.view_layer.update()
+ok(ns["_bounce_box"](scene) is None, "walkers alone: no grid of bounced light")
+bpy.ops.mesh.primitive_cube_add(size=2.0, location=(30.0, 0.0, 1.0))
+bpy.context.view_layer.update()
+lo, hi = ns["_bounce_box"](scene)
+ok(lo.x > 27.0 and hi.x < 33.0, "with a model, the grid is the model's (x %.1f to %.1f)" % (lo.x, hi.x))
+ns["_STATE"]["walkers"] = []
+ok(ns["_bounce_box"](scene)[0].x < 0.0, "people that do not walk are measured, as the rest of the model")
 
 if len(sys.argv) > 3:
     folder = os.path.abspath(sys.argv[3])

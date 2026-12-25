@@ -9,6 +9,8 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.
 - **Running children no longer float in the videos:** their cycle stepped some 15 cm above the ground. Whoever walks or runs in a video is brought
   down to the height where it was placed, also in drawings that already have them; those who were right are not moved.
+- **No darker rectangle on the floor under the people of a video:** with EEVEE, the bounced light was measured in a box round where they start, and its
+  edge could be seen on a plain floor from afar. It is measured round the model only.
 
 ## 0.39.0
 

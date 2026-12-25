@@ -4255,10 +4255,12 @@ BOUNCE_WATER = 0.4
 
 
 def _bounce_box(scene):
-    """The corners of what the grid covers: the model (not the ground, nor what is as big as a landscape), or None."""
+    """The corners of what the grid covers: the model (not the ground, nor what is as big as a landscape, nor who walks in a
+    video: they are not measured, and the floor inside a grid round them alone was a little darker than the rest), or None."""
     lo, hi = Vector((1e18,) * 3), Vector((-1e18,) * 3)
+    walking = {ob for w in _STATE.get("walkers") or () for ob in w["holder"].children_recursive}
     for ob in scene.objects:
-        if ob.type != "MESH" or ob.hide_render or ob.name.startswith("IngeTrazo ground") or ob.name.startswith("IngeTrazo shadow floor"):
+        if ob.type != "MESH" or ob.hide_render or ob in walking or ob.name.startswith("IngeTrazo ground") or ob.name.startswith("IngeTrazo shadow floor"):
             continue
         for corner in ob.bound_box:
             p = ob.matrix_world @ Vector(corner)
