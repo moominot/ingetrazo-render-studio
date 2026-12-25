@@ -23,7 +23,7 @@ El botó **Biblioteca** al costat de Materials i Llums, i desar-hi llums i mater
 Amb «Vídeo» triat, «Obre al Blender…» del tauler obre el vídeo animat (`VideoRun.for_blender` a `video.py`, `animate` a `studio_scene.py`): cada fotograma es posa com al vídeo i el que canvia es desa com a claus. Prova: `tests/test_video_in_blender_bpy.py`. Pendent:
 
 - No hi surten els contorns ni els estils de paper i pintura (tampoc amb la vista actual).
-- Amb EEVEE i el sol en moviment, la llum rebotada es mesura en uns quants moments (fins a 24, menys en models grans), cada un amb la seva sonda, i entremig segueix la claror (`_keep_bounced_light`, `_light_meter`). Provat al núvol; falta amb un model gran: temps d'obertura i mida del `.blend`.
+- Amb EEVEE i el sol en moviment, la llum rebotada es mesura en molts moments (fins a 96; en models grans, amb una graella més ampla i, si cal, menys), cada un amb la seva sonda, i entremig segueix la claror (`_keep_bounced_light`, `_light_meter`). Provat al núvol; falta amb un model gran: temps d'obertura i mida del `.blend`.
 - Els textos nous només són en anglès, català i castellà.
 
 ## Vídeo: núvols i sol que es mouen (sense publicar)

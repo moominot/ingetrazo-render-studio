@@ -4387,12 +4387,12 @@ def refresh_bounced_light(scene):
         bounced_light(scene, {})
 
 
-def _bounce_grid(size):
-    """The points of the grid along each side of a box of ``size``."""
+def _bounce_grid(size, most=BOUNCE_POINTS, widest=math.inf):
+    """The points of the grid along each side of a box of ``size``: ``most`` in all, if its cells need not be wider than ``widest`` for it."""
     cell = BOUNCE_CELL
     while True:
         n = [max(3, min(BOUNCE_SIDE, int(round(v / cell)))) for v in size]
-        if n[0] * n[1] * n[2] <= BOUNCE_POINTS:
+        if n[0] * n[1] * n[2] <= most or cell * 1.25 > widest and n[0] * n[1] * n[2] <= BOUNCE_POINTS:
             return n
         cell *= 1.25
 
@@ -4500,7 +4500,7 @@ def bounced_light(scene, st):
     probe = bpy.data.objects.new(BOUNCE_NAME, data)
     scene.collection.objects.link(probe)
     probe.location, probe.scale = (lo + hi) / 2, (hi - lo) / 2
-    grid = _bounce_grid(hi - lo)
+    grid = _bounce_grid(hi - lo, *_STATE.get("bounce_grid", ()))
     patches = max(1, int(round(BOUNCE_PATCHES * max(probe.scale))))
     for attr, value in (("resolution_x", grid[0]), ("resolution_y", grid[1]), ("resolution_z", grid[2]),
                         ("grid_resolution_x", grid[0]), ("grid_resolution_y", grid[1]), ("grid_resolution_z", grid[2]),
@@ -7147,8 +7147,9 @@ def _video_parts(scene, figures, trees):
 
 
 #: The bounced light of a video opened in Blender is measured again each time the sun has turned this much (degrees), or the light has changed
-#: by this factor, up to so many times, and up to so many points of grid in all (they are kept in the file).
-PROBE_SUN, PROBE_LIGHT, PROBES, PROBES_POINTS = 8.0, 1.35, 24, 8_000_000
+#: by this factor, up to so many times, and up to so many points of grid in all (they are kept in the file). With few, the shades of the sun jump
+#: from one to the next; so when they would be too many points it is their cells that get wider, up to PROBE_CELL metres, before there are fewer.
+PROBE_SUN, PROBE_LIGHT, PROBES, PROBES_POINTS, PROBE_CELL = 1.0, 1.35, 96, 8_000_000, 1.0
 #: The share of a lamp that is low that walls take and a floor does not (fitted to bounced light measured with the sun from 50 to -20 degrees).
 WALL_SHARE = 0.05
 
@@ -7245,14 +7246,15 @@ def _light_along(scene, frames, put):
     return [float(v) for v in np.exp(np.interp(range(len(frames)), at, np.log(levels)))]
 
 
-def _probe_frames(frames, light, points):
-    """``(at, which)``: the frames where the bounced light is measured, and for each frame the one of them that is nearest in light and sun."""
+def _probe_frames(frames, light, most):
+    """``(at, which)``: the frames where the bounced light is measured, ``most`` of them, and for each frame the one of them that is nearest in
+    light and sun."""
     import numpy as np
     suns = [Vector(f["sun"]["toward"]) for f in frames]
-    steps = [math.degrees(a.angle(b)) / PROBE_SUN + abs(math.log(m / n)) / math.log(PROBE_LIGHT)
+    down = math.sin(math.radians(MOON_SUNS[1]))            # (under it only the light left in the sky changes)
+    steps = [math.degrees(a.angle(b)) / PROBE_SUN * (0.1 if max(a.z, b.z) < down else 1.0) + abs(math.log(m / n)) / math.log(PROBE_LIGHT)
              for a, b, m, n in zip(suns, suns[1:], light, light[1:])]
     way = np.concatenate([[0.0], np.cumsum(steps)])
-    most = max(2, min(PROBES, PROBES_POINTS // max(1, points)))
     marks = np.linspace(0.0, way[-1], min(most, int(math.ceil(way[-1])) + 1))
     at = sorted({int(np.abs(way - m).argmin()) for m in marks})
     return at, [int(np.abs(way[at] - w).argmin()) for w in way]
@@ -7261,10 +7263,14 @@ def _probe_frames(frames, light, points):
 def _keep_bounced_light(scene, frames, light, put):
     """EEVEE's bounced light along the video: a probe for each measure, seen only in the frames nearest to it, and as strong as the light of
     each frame asks. Returns how many things move."""
-    first = bpy.data.objects[BOUNCE_NAME].data
-    points = math.prod(int(getattr(first, "resolution_" + c, getattr(first, "grid_resolution_" + c, 1))) for c in "xyz")
-    at, which = _probe_frames(frames, light, points)
+    size = 2.0 * bpy.data.objects[BOUNCE_NAME].scale
+    at, which = _probe_frames(frames, light, PROBES)
+    grid = (PROBES_POINTS // len(at), PROBE_CELL)
+    fit = PROBES_POINTS // math.prod(_bounce_grid(size, *grid))
+    if fit < len(at):
+        at, which = _probe_frames(frames, light, max(2, fit))
     probes = []
+    _STATE["bounce_grid"] = grid
     for i in at:
         for probe in probes:                               # out of sight, and under a name that the next measure does not take away
             probe.hide_viewport = probe.hide_render = True
@@ -7275,6 +7281,7 @@ def _keep_bounced_light(scene, frames, light, put):
             continue
         probe.name = f"{BOUNCE_NAME} {i + 1}"
         probes.append(probe)
+    del _STATE["bounce_grid"]
     if len(probes) != len(at):
         for probe in probes[1:]:
             bpy.data.objects.remove(probe, do_unlink=True)
@@ -7419,7 +7426,7 @@ def expert_open(scene, job):
     except Exception as exc:  # noqa: BLE001 - a picture that cannot be packed stays a link
         say("warning", "pictures not packed:", exc)
     if job.get("blend"):
-        bpy.ops.wm.save_as_mainfile(filepath=job["blend"])
+        bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=bool(job.get("video")))
         say("blend", job["blend"])
     after = os.environ.get("RENDER_STUDIO_EDIT_AFTER")
     if after:                                          # tests: the edits of a person, then save and close
