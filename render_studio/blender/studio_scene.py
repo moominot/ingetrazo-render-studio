@@ -5377,8 +5377,6 @@ def move_sun(scene, sun, light=True):
     if st.get("auto_exposure", True) and not lux:
         start = metered(tuple(float(v) for v in job["sun"])) if job.get("sun") else None
         ev = sum(float(share) * metered(tuple(float(v) for v in d)) for share, d in sun["metered"])
-        # how much light there is, by what is measured and, lower than that, as the sky goes out (see animate)
-        path["light"] = 2.0 ** -ev * min(1.0, 10.0 ** ((_height_of(_look_sun(st, job.get("ambience", "day"), toward)[1]) - METERED_SUN) / 3.5))
         dusk = max(0.0, min(1.0, (METERED_SUN - _height_of(_look_sun(st, job.get("ambience", "day"), toward)[1])) / (METERED_SUN - DUSK_SUN)))
         ev += DUSK_STOPS * dusk
         ev = path["base"] + (ev - start if start is not None else 0.0)
@@ -5386,7 +5384,6 @@ def move_sun(scene, sun, light=True):
         night = _night_share(toward) if look else 0.0
         if look and dusk > 0.0:
             dark = measured(tuple(golden_sun(job.get("sun"), NIGHT_SUN - 1.0)), look)
-            path["light"] += _night_share(toward, *MOON_SUNS) * 2.0 ** -dark
             ev += max(0.0, dark - ev) * dusk * dusk        # (a look with a dim day would be darker at dusk than at night)
             ev += (dark - ev) * night
         if path["shown"] is None or abs(path["shown"][0] - ev) > 1e-4 or path["shown"][1] != night:
@@ -7149,6 +7146,102 @@ def _video_parts(scene, figures, trees):
     return parts
 
 
+#: The share of a lamp that is low that walls take and a floor does not (fitted to bounced light measured with the sun from 50 to -20 degrees).
+WALL_SHARE = 0.05
+
+
+class _light_meter:
+    """How much light falls on the place, frame by frame: a bare white floor under this scene's sky, sun and moon, in a scene of its own, so a
+    big model is not loaded for each reading. What a low sun or moon gives to walls and not to a floor is added."""
+
+    def __init__(self, scene):
+        self.of = scene
+        self.scene = s = bpy.data.scenes.new("rs meter")
+        self.lamps = [ob for ob in map(bpy.data.objects.get, ("IngeTrazo sun", "IngeTrazo moon")) if ob is not None]
+        for ob in self.lamps:
+            s.collection.objects.link(ob)
+        self.mat = bpy.data.materials.new("rs meter")
+        if hasattr(self.mat, "use_nodes"):
+            self.mat.use_nodes = True
+        nodes, links = self.mat.node_tree.nodes, self.mat.node_tree.links
+        nodes.clear()
+        white, out = nodes.new("ShaderNodeBsdfDiffuse"), nodes.new("ShaderNodeOutputMaterial")
+        white.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        links.new(white.outputs["BSDF"], out.inputs["Surface"])
+        self.mesh = bpy.data.meshes.new("rs meter")
+        self.mesh.from_pydata([(-5, -5, 0), (5, -5, 0), (5, 5, 0), (-5, 5, 0)], [], [(0, 1, 2, 3)])
+        self.mesh.materials.append(self.mat)
+        self.cam = bpy.data.cameras.new("rs meter")
+        self.cam.type, self.cam.ortho_scale = "ORTHO", 1.0
+        self.own = [bpy.data.objects.new("rs meter", d) for d in (self.mesh, self.cam)]
+        for ob in self.own:
+            s.collection.objects.link(ob)
+        self.own[1].location.z = 5.0
+        s.camera = self.own[1]
+        r = s.render
+        r.engine = scene.render.engine
+        r.resolution_x = r.resolution_y = 4
+        r.image_settings.file_format = "OPEN_EXR"
+        r.filepath = self.path = os.path.join(os.path.dirname(scene.render.filepath) or HERE, "_light.exr")
+        if hasattr(s, "eevee") and hasattr(s.eevee, "taa_render_samples"):
+            s.eevee.taa_render_samples = 16
+
+    def read(self):
+        import numpy as np
+        self.scene.world = self.of.world
+        bpy.ops.render.render(write_still=True, scene=self.scene.name)
+        img = bpy.data.images.load(self.path)
+        px = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        red, green, blue = (float(c) for c in px.reshape(-1, 4)[:, :3].mean(axis=0))
+        level = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        for ob in self.lamps:
+            if not ob.hide_render:
+                up = (ob.rotation_euler.to_matrix() @ Vector((0.0, 0.0, 1.0))).z
+                level += WALL_SHARE * ob.data.energy / math.pi * (1.0 - max(0.0, up))
+        return level
+
+    def close(self):
+        for ob in self.own:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        bpy.data.meshes.remove(self.mesh)
+        bpy.data.cameras.remove(self.cam)
+        bpy.data.materials.remove(self.mat)
+        bpy.data.scenes.remove(self.scene)
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
+def _light_along(scene, frames, put):
+    """The light of each frame (see :class:`_light_meter`), read where the sun has moved enough and gone through in between; None when the sun
+    stands still or it could not be read."""
+    import numpy as np
+    if not all("sun" in f for f in frames) or bpy.data.objects.get(BOUNCE_NAME) is None:
+        return None
+    at, last = [], None
+    for i, f in enumerate(frames):
+        d = Vector(f["sun"]["toward"])
+        if last is None or i == len(frames) - 1 or math.degrees(last.angle(d)) > (1.0 if abs(d.z) < 0.2 else 4.0):
+            at.append(i)
+            last = d
+    try:
+        meter = _light_meter(scene)
+        try:
+            levels = []
+            for i in at:
+                put(frames[i])
+                levels.append(max(1e-9, meter.read()))
+        finally:
+            meter.close()
+    except Exception as exc:                               # never lose the scene over it: the light stays as it is
+        say("light along the video not measured", exc)
+        return None
+    return [float(v) for v in np.exp(np.interp(range(len(frames)), at, np.log(levels)))]
+
+
 def _curves_of(block):
     """The curves of a data-block's animation (Blender 4.4 put them in layers, 5 took the old list away)."""
     data = block.animation_data
@@ -7204,7 +7297,7 @@ def animate(scene, figures, video):
     job, frames, fps = _STATE["job"], video["frames"], int(video["fps"])
     w, h = int(job["width"]), int(job["height"])
     trees = None
-    seen, light = [], []
+    seen = []
 
     def put(frame, light=False):
         if "sun" in frame:
@@ -7227,17 +7320,21 @@ def animate(scene, figures, video):
             v = getattr(owner, prop)
             values[key] = tuple(v) if hasattr(v, "__len__") and not isinstance(v, str) else v
         seen.append(values)
-        light.append((_STATE.get("sun_path") or {}).get("light", 0.0))
-    best = light.index(max(light))
+    light = _light_along(scene, frames, put)
+    best = light.index(max(light)) if light else 0
     put(frames[best], light=True)
     moving = sum(_keep_moving(owner, prop, [values[key] for values in seen])
                  for key, (owner, prop) in _video_parts(scene, figures, trees or []).items())
     probe = bpy.data.objects.get(BOUNCE_NAME)
-    if probe is not None and light[best] > 0.0 and hasattr(probe.data, "intensity"):
+    if probe is not None and light and hasattr(probe.data, "intensity"):
         full = probe.data.intensity
         moving += _keep_moving(probe.data, "intensity", [full * v / light[best] for v in light])
     for walker in _STATE.get("walkers") or ():             # their steps were timed at WALK_RATE: now at the video's rate
         for arm in walker["arms"]:
+            try:
+                arm.hide_set(True)                         # the eye of the list: the importer draws its bones as balls, over the person
+            except RuntimeError:                           # not in this view layer
+                pass
             for track in arm.animation_data.nla_tracks if arm.animation_data else ():
                 for strip in track.strips:
                     strip.scale *= fps / WALK_RATE
@@ -7291,7 +7388,8 @@ def expert_open(scene, job):
     tries = {"n": 0}
 
     def look_through_camera():
-        """Once the window is there: every 3D view looks through the scene's camera, in Material Preview.
+        """Once the window is there: every 3D view looks through the scene's camera, in Material Preview with
+        the scene's own light and sky.
         Tried again every half second (the window may not be ready yet) and said, so a failure shows."""
         tries["n"] += 1
         found = looking = 0
@@ -7309,8 +7407,7 @@ def expert_open(scene, job):
                     if scene.camera is not None and bpy.context.scene.camera is None:
                         bpy.context.window.scene.camera = scene.camera
                     space.shading.type = "MATERIAL"
-                    if job.get("video"):                        # (its own sky and sun, which may move, not the studio light of this view)
-                        space.shading.use_scene_world = space.shading.use_scene_lights = True
+                    space.shading.use_scene_world = space.shading.use_scene_lights = True      # (its own sky and sun, not this view's studio light)
                     space.region_3d.view_perspective = "CAMERA"
                     if space.region_3d.view_perspective != "CAMERA":
                         with bpy.context.temp_override(window=win, area=area, region=region):

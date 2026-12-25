@@ -95,7 +95,7 @@ def state(scene):
     """What Blender itself works out for this frame."""
     dg = bpy.context.evaluated_depsgraph_get()
     out = {}
-    for ob in dg.objects:
+    for ob in [*(o for o in dg.objects if o.type != "ARMATURE"), *(o.evaluated_get(dg) for o in bpy.data.objects if o.type == "ARMATURE")]:
         if ob.type in ("CAMERA", "LIGHT", "ARMATURE", "EMPTY") or ob.get("ingetrazo_faceme") is not None:
             out[ob.name] = np.array(ob.matrix_world).ravel()
         if ob.type == "ARMATURE":
@@ -165,6 +165,14 @@ for i in LOOK:
     scene.frame_set(i + 1)
     a = picture(scene, f"blend{i}")
     ok(np.abs(a - shots[i]).mean() < 0.012, f"frame {i + 1}: the same picture ({np.abs(a - shots[i]).mean():.4f}; the first and the last differ {np.abs(shots[0] - shots[24]).mean():.3f})")
+arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+def body(i):
+    scene.frame_set(i)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ob = next(o for o in bpy.data.objects if any(m.type == "ARMATURE" for m in o.modifiers))
+    return np.array([v.co[:] for v in ob.evaluated_get(dg).data.vertices])
+ok(arms and all(a.hide_get() for a in arms) and not any(a.hide_viewport for a in arms), "the skeletons are out of sight")
+ok(np.abs(body(1) - body(8)).max() > 0.05, f"and the people still move ({np.abs(body(1) - body(8)).max():.2f} m)")
 curves = sum(len(ns["_curves_of"](b)) for col in (bpy.data.objects, bpy.data.cameras, bpy.data.lights) for b in col if b.animation_data and b.animation_data.action)
 cam = scene.camera
 ends = [k.co[0] for k in ns["_curves_of"](cam)[0].keyframe_points]
