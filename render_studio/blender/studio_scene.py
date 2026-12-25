@@ -5249,6 +5249,9 @@ DUSK_STOPS = 2.5
 DUSK_SUN = -3.0
 #: From there to here the night comes in, when the job brings one (``night_look``).
 NIGHT_SUN = -9.0
+#: Its moon comes before, as the sun's own light goes: with the night's sky, the ground would get darker than the night
+#: is and light up again.
+MOON_SUNS = (3.0, -4.0)
 #: The bounced light is measured again when the sun has turned more than this, in degrees.
 BOUNCE_SUN = 0.5
 
@@ -5259,7 +5262,7 @@ def _look_sun(st, ambience, toward):
     under = min(0.0, _height_of(toward))
 
     def at(height):
-        return golden_sun(toward, height + under * (height - DUSK_SUN) / -DUSK_SUN)
+        return golden_sun(toward, DUSK_SUN + (height - DUSK_SUN) * max(0.0, 1.0 - under / DUSK_SUN) ** 2)      # (slower as it gets there)
 
     if ambience == "overcast":
         return at(40.0), at(35.0)
@@ -5269,9 +5272,10 @@ def _look_sun(st, ambience, toward):
     return toward, toward
 
 
-def _night_share(toward):
-    """How much of the night there is with the sun ``toward``, 0..1: none until the end of the dusk."""
-    f = max(0.0, min(1.0, (DUSK_SUN - _height_of(toward)) / (DUSK_SUN - NIGHT_SUN)))
+def _night_share(toward, high=DUSK_SUN, low=NIGHT_SUN):
+    """How much of the night there is with the sun ``toward``, 0..1: none until the end of the dusk. With ``*MOON_SUNS``, how much
+    of its moonlight."""
+    f = max(0.0, min(1.0, (high - _height_of(toward)) / (high - low)))
     return f * f * (3.0 - 2.0 * f)
 
 
@@ -5299,7 +5303,7 @@ def _turn_sun(scene, job, toward):
             lamp.data.color = colour
     moon = bpy.data.objects.get("IngeTrazo moon")
     if moon is not None and "rs_full" in moon:
-        moon.data.energy = moon["rs_full"] * night
+        moon.data.energy = moon["rs_full"] * (_night_share(toward, *MOON_SUNS) if _STATE.get("night") else 0.0)
         moon.hide_render = moon.data.energy <= 0.0
     # Every copy of the sky, as IngeTrazo sets its own for that sun
     own = scene.world
@@ -5373,13 +5377,15 @@ def move_sun(scene, sun):
     if st.get("auto_exposure", True) and not lux:
         start = metered(tuple(float(v) for v in job["sun"])) if job.get("sun") else None
         ev = sum(float(share) * metered(tuple(float(v) for v in d)) for share, d in sun["metered"])
-        ev += DUSK_STOPS * max(0.0, min(1.0, (METERED_SUN - _height_of(_look_sun(st, job.get("ambience", "day"), toward)[1]))
-                                        / (METERED_SUN - DUSK_SUN)))
+        dusk = max(0.0, min(1.0, (METERED_SUN - _height_of(_look_sun(st, job.get("ambience", "day"), toward)[1])) / (METERED_SUN - DUSK_SUN)))
+        ev += DUSK_STOPS * dusk
         ev = path["base"] + (ev - start if start is not None else 0.0)
         look = _STATE.get("night")
         night = _night_share(toward) if look else 0.0
-        if night > 0.0:
-            ev += (measured(tuple(golden_sun(job.get("sun"), NIGHT_SUN - 1.0)), look) - ev) * night
+        if look and dusk > 0.0:
+            dark = measured(tuple(golden_sun(job.get("sun"), NIGHT_SUN - 1.0)), look)
+            ev += max(0.0, dark - ev) * dusk * dusk        # (a look with a dim day would be darker at dusk than at night)
+            ev += (dark - ev) * night
         if path["shown"] is None or abs(path["shown"][0] - ev) > 1e-4 or path["shown"][1] != night:
             path["shown"] = (ev, night)
             scene.view_settings.exposure = ev
