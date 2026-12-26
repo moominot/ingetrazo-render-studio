@@ -1311,7 +1311,6 @@
 "a lower quality": "更低的质量",
 "no water movement": "关闭水面动态",
 "fewer frames per second": "更低的帧率",
-"The video will take about {total} in all, {rest} of it still to come.": "整个视频大约需要 {total}，还需 {rest}。",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "需渲染 {frames} 帧，{width} × {height}，{engine}，质量：{quality}。",
 "Quicker with: {ways}.": "可加快的做法：{ways}。",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "如果取消，已渲染的帧会保留，若没有任何改动将再次使用。",

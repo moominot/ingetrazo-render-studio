@@ -1311,7 +1311,6 @@
 "a lower quality": "더 낮은 품질",
 "no water movement": "물 움직임 끄기",
 "fewer frames per second": "초당 프레임 수 줄이기",
-"The video will take about {total} in all, {rest} of it still to come.": "동영상에는 총 약 {total}이 걸리며, {rest}이 남았습니다.",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "렌더링할 프레임 {frames}개, {width} × {height}, {engine}, 품질: {quality}.",
 "Quicker with: {ways}.": "더 빠르게 하려면: {ways}.",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "취소해도 렌더링한 프레임은 보관되며, 아무것도 바꾸지 않으면 다시 사용됩니다.",

@@ -1311,7 +1311,6 @@
 "a lower quality": "較低的品質",
 "no water movement": "關閉水面動態",
 "fewer frames per second": "較低的幀率",
-"The video will take about {total} in all, {rest} of it still to come.": "整部影片大約需要 {total}，還需 {rest}。",
 "{frames} frames to render at {width} × {height}, {engine}, quality: {quality}.": "需算繪 {frames} 個影格，{width} × {height}，{engine}，品質：{quality}。",
 "Quicker with: {ways}.": "可加快的做法：{ways}。",
 "If you cancel, the frames already rendered are kept and used again if nothing is changed.": "若取消，已算繪的影格會保留，如果沒有任何變更會再次使用。",

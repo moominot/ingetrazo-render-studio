@@ -10,6 +10,10 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 - **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
   casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.
+- **Video, the engine and the quality:** the ones chosen in the panel, not the ones the first scene was saved with. The look is still that scene's.
+- **Video, the pause before a long one:** a turning wheel, not a bar, while the first frames tell how long it will take; then a short question
+  with the time and *Continue* highlighted, and nothing that looks like work going on. The panel says it is paused too.
+- **Video, when it is ready:** its window says so and offers *Open the folder*, with the video chosen in it.
 
 ## 0.39.0
 
