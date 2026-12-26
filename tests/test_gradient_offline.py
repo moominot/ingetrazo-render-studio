@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["RENDER_STUDIO_HOME"] = tempfile.mkdtemp()
 SRC, REPO = [os.path.abspath(a) for a in sys.argv[1:3]]
 sys.path[:0] = [SRC, REPO, os.path.join(REPO, "tests")]
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 qa = QApplication.instance() or QApplication([])
 import reference_cases as R
 from render_studio import look_model, panel as P, params, preset_files, settings_store as S
@@ -30,6 +30,7 @@ panel.apply_settings({"look": "clear", "flat": {"color": [0.0, 0.5, 1.0]}})
 ok("gradient" not in panel.flat_settings(), "a plain colour stays one")
 panel.apply_preset(look)
 ok(panel.bg_mode.currentData() == "gradient" and panel.flat_settings() == fade and panel.settings_dict()["flat"] == fade, f"a preset brings it ({panel.flat_settings()})")
+ok(any(w.text() == "60%" for w in panel.gradient_height_row.findChildren(QLabel)), "…and its slider says its value")
 ok(panel.ground_shadow.isEnabled(), "«Shadow on the floor» can be chosen, as over a plain colour")
 panel.show(); qa.processEvents()
 shown = lambda w: panel._form_bg.isRowVisible(w)

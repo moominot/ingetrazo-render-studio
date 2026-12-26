@@ -2595,7 +2595,7 @@ class StudioPanel(QWidget):
         for row in (self.ground_rough_row, self.ground_haze_row):
             row.update_value()
         for row in (*self.slider_rows.values(), self.hdri_rotation_row, self.hdri_strength_row, self.hdri_height_row,
-                    self.backdrop_strength_row):
+                    self.backdrop_strength_row, self.gradient_height_row):
             row.update_value()                       # their signals were blocked
         self._hdri_enable()
         self._bg_enable()
