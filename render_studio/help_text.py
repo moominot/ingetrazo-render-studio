@@ -92,7 +92,8 @@ saturation; <i>Effects</i>: vignette and depth of field), <b>Environment</b> (ba
 place and date), <b>Section</b> and <b>Output</b> (the lights and the materials have windows of their own: <b>Lights…</b>, <b>Materials…</b>). The simple controls are in view; <b>Expert mode</b> adds a page
 with every setting, where an eye chooses what each page shows. Only Render uses the engine, quality and width; the preview is always a quick
 draft. <b>Presets</b>: <i>Save as preset…</i> keeps the settings under a name to use in any drawing; <i>⋯</i> deletes a
-preset or exports and imports them as files to share. <b>Reset all settings</b> puts every setting back to the defaults
+preset or exports and imports them as files to share. A style that paints the model with a material takes it along, with its
+pictures. <b>Reset all settings</b> puts every setting back to the defaults
 (saved presets are not touched).</p>
 <table cellspacing='0' cellpadding='3' width='100%'>
 <tr><td valign='top'><b>Look</b></td><td>The light and mood: see the list below. Changing it puts that look's own

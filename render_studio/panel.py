@@ -226,6 +226,8 @@ def apply_style_block(block: dict, scene, style: dict | None, lines: str | None 
             tex = (getattr(mat, "texture", None) or {}) if mat is not None else {}
             out["material"] = export_name(st["material"])
             out["texture"] = str(tex["path"]) if tex.get("path") else None
+            if out["texture"]:                       # how big and how turned it is laid on what does not wear it already
+                out["tile"] = [float(tex.get("sw") or 1.0), float(tex.get("sh") or 1.0), float(tex.get("rot") or 0.0)]
             if getattr(mat, "color", None) is not None:
                 out["model_color"] = [float(c) for c in mat.color[:3]]
     if parts:
@@ -2439,10 +2441,31 @@ class StudioPanel(QWidget):
         if getattr(self, "ambient", None) is not None:
             self.ambient.show_state(self.preset.currentData(), self._sun_has_set())
 
-    def apply_preset(self, preset: dict) -> None:
-        """Wear a preset's look; the camera, the quality, the section and the output stay."""
+    def apply_preset(self, preset: dict, material: bytes | None = None) -> str:
+        """Wear a preset's look; the camera, the quality, the section and the output stay. ``material``: the file of the
+        material it paints the model with; the drawing gets it unless it has the same one, in the same undo step as the
+        look. Returns the name of the material brought in, or ""."""
+        name, mat, spec = "", None, None
+        if material and preset_files.material_name(preset):
+            from . import material_tools
+            name, mat, spec = material_tools.from_preset(self.app, material)
+            if name:
+                preset = preset_files.with_material_name(preset, name)
         self.apply_settings(preset_files.apply_to(self.settings_dict(), preset))
+        if mat is not None:
+            self._save_with_material(mat, spec)
         self._schedule_save()
+        return name if mat is not None else ""
+
+    def _save_with_material(self, mat, spec) -> None:
+        """The panel's settings and a new material with its own (``spec``) into the drawing, as one undo step."""
+        from core.history import SetFaceMaterialTagCommand
+        data = dict(self.app.document_data({}) or {})
+        if spec:
+            data["materials"] = dict(data.get("materials") or {}, **{mat.name: spec})
+        if self._host is None and not getattr(self, "_batch", False):       # (else the settings are not the drawing's to keep)
+            data["settings"] = self._known = settings_store.clean(self.settings_dict())
+        studio_data.write(self.app, data, more=[SetFaceMaterialTagCommand([], mat.name, mat)])      # (an empty stamp registers it)
 
     def preview_picture(self):
         """The picture the preview window shows now, or None (closed, or nothing in it yet)."""

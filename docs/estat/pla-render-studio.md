@@ -110,7 +110,7 @@ La regla perquè no es confonguin:
 ### Predefinits
 - **De sèrie:** Realista, Maqueta blanca, Esboç, Aquarel·la, Plànol sobre blanc i Anàlisi de llum.
 - **Miniatura:** es fa en desar. Si la previsualització és oberta, s'agafa la imatge que mostra. Si no, es fa un render petit (320 × 180).
-- **Fitxer:** un `.rspreset` per predefinit (ZIP amb els ajustaments, la miniatura i les imatges de fons o panorames que faci servir). Es desen a la carpeta de l'extensió.
+- **Fitxer:** un `.rspreset` per predefinit (ZIP amb els ajustaments, la miniatura les imatges de fons o panorames que faci servir i, si l'estil pinta el model amb un material, aquest material a `assets/material.igmat`). Es desen a la carpeta de l'extensió.
 - **Accions** (botó dret): aplicar, actualitzar, canviar el nom, duplicar, importar, exportar i esborrar.
 - **No inclouen:** càmera, qualitat, secció ni sortida, que pertanyen al dibuix o a cada render.
 - Els predefinits que ja tens es converteixen automàticament, sense miniatura fins que els tornis a desar.
