@@ -790,6 +790,7 @@ class StudioPanel(QWidget):
         self.bg_mode.addItem(tr("360° panorama"), "pano")
         self.bg_mode.addItem(tr("Fixed picture"), "picture")
         self.bg_mode.addItem(tr("Plain colour"), "flat")
+        self.bg_mode.addItem(tr("Colour gradient"), "gradient")
         self.bg_mode.addItem(tr("Transparent"), "transparent")
         self.bg_mode.addItem(tr("Paper"), "paper")
         self._paper_under = False          # a document's paper behind a plain colour or a picture (an old sketch's)
@@ -802,6 +803,7 @@ class StudioPanel(QWidget):
                                 "360° panorama: a photo all round you, which also lights the model. "
                                 "Fixed picture: one flat picture behind it, which stays put when the view turns. "
                                 "Plain colour: exactly that colour behind the model (white, for instance). "
+                                "Colour gradient: one colour at the top that fades into another one below, as the sky of a poster. "
                                 "Transparent: nothing behind, to put the picture over another one (the model, its lines and its "
                                 "shadow on the floor; save it as PNG). "
                                 "Paper: the sky is left out and drawing paper is behind.")
@@ -861,13 +863,31 @@ class StudioPanel(QWidget):
         form2.addRow("Picture brightness", self.backdrop_strength_row)
         # the plain colour's own controls
         from .section_panel import ColourButton
-        try:
-            colour0 = [float(c) for c in str(st.value(_SETTINGS + "flat_color", "1,1,1")).split(",")][:3]
-        except ValueError:
-            colour0 = [1.0, 1.0, 1.0]
-        self.flat_colour = ColourButton(colour0 if len(colour0) == 3 else [1.0, 1.0, 1.0], "Background colour")
+
+        def colour_of(name, default):
+            try:
+                kept = [float(c) for c in str(st.value(_SETTINGS + name, "")).split(",")][:3]
+            except ValueError:
+                kept = []
+            return kept if len(kept) == 3 else list(default)
+
+        self.flat_colour = ColourButton(colour_of("flat_color", [1.0, 1.0, 1.0]), "Background colour")
         self.flat_colour.setToolTip("The colour behind the model, exactly as it is: the exposure and the look do not tone it.")
         form2.addRow("Colour", self.flat_colour)
+        # the gradient's
+        fade = presets.GRADIENT_DEFAULT
+        self.gradient_top = ColourButton(colour_of("gradient_top", fade["top"]), "Top colour")
+        self.gradient_top.setToolTip("The colour at the top of the picture, exactly as it is.")
+        form2.addRow("Top colour", self.gradient_top)
+        self.gradient_bottom = ColourButton(colour_of("gradient_bottom", fade["bottom"]), "Bottom colour")
+        self.gradient_bottom.setToolTip("The colour it fades into, exactly as it is.")
+        form2.addRow("Bottom colour", self.gradient_bottom)
+        self.gradient_height = _slider(0.05, 1.0, min(1.0, max(0.05, float(st.value(_SETTINGS + "gradient_height", fade["height"])))), 95)
+        self.gradient_height_row = SliderRow(
+            self.gradient_height, "{:.0%}",
+            "How far down the picture the top colour reaches. 100 %: to its foot. Less: from there down there is only the "
+            "bottom colour, so the fade can end at the horizon.")
+        form2.addRow("Fade height", self.gradient_height_row)
         # advanced
         self.bg_more = widgets.Section()            # (in view when it is a panorama: what is touched first, not an «advanced» part)
         self.hdri_height = _slider(0.5, 30.0, float(st.value(_SETTINGS + "hdri_height", 2.5)), 295)
@@ -892,6 +912,7 @@ class StudioPanel(QWidget):
             "pano": [self.hdri_row, self.hdri_light],
             "picture": [self.backdrop_row, self.backdrop_fit, self.backdrop_strength_row],
             "flat": [self.flat_colour],
+            "gradient": [self.gradient_top, self.gradient_bottom, self.gradient_height_row],
         }
         self._form_bg = form2
         self.sync_style_pano.toggled.connect(self._sync_style_pano_toggled)
@@ -2301,11 +2322,12 @@ class StudioPanel(QWidget):
         self.bg_mode.currentIndexChanged.connect(lambda _i: self.sun_tab._show_sun())
         self.output_tab.changed.connect(self._bg_enable)
         for sl in (*self.sliders.values(), self.hdri_rotation, self.hdri_strength, self.hdri_height,
-                   self.backdrop_strength):
+                   self.backdrop_strength, self.gradient_height):
             sl.valueChanged.connect(self._schedule_save)
         self.hdri_light.toggled.connect(self._schedule_save)
         self.ground.toggled.connect(self._schedule_save)
-        self.flat_colour.changed.connect(self._schedule_save)
+        for button in (self.flat_colour, self.gradient_top, self.gradient_bottom):
+            button.changed.connect(self._schedule_save)
         self.ground_shadow.toggled.connect(self._schedule_save)
         self.ground_material.currentIndexChanged.connect(self._ground_material_chosen)
         self.ground_material.currentIndexChanged.connect(self._schedule_save)
@@ -2472,6 +2494,7 @@ class StudioPanel(QWidget):
                    self.shadow_draw, self.shadow_colour, self.shadow_opacity, self.shadow_spacing, self.shadow_angle,
                    self.hdri_rotation, self.hdri_strength, self.hdri_height, self.hdri_light,
                    self.bg_mode, self.backdrop, self.backdrop_fit, self.backdrop_strength, self.flat_colour,
+                   self.gradient_top, self.gradient_bottom, self.gradient_height,
                    *self.sliders.values()]
         for w in widgets:
             w.blockSignals(True)
@@ -2550,14 +2573,19 @@ class StudioPanel(QWidget):
             if getattr(self, "fine", None) is not None:
                 self.fine.set_values(model)
             plain = data.get("flat")
-            if plain:
+            fade = (plain or {}).get("gradient")
+            if fade:
+                self.gradient_top.set_rgb(fade["top"])
+                self.gradient_bottom.set_rgb(plain["color"])
+                self.gradient_height.setValue(int(round((fade["height"] - 0.05) / 0.95 * self.gradient_height.maximum())))
+            elif plain:
                 self.flat_colour.set_rgb(plain["color"])
             self.bg_mode.setCurrentIndex(self.bg_mode.findData(
-                ("transparent" if plain.get("transparent") else "flat") if plain else "pano" if self.hdri.currentData() else ("picture" if self.backdrop.currentData() else "sky")))
+                ("transparent" if plain.get("transparent") else "gradient" if fade else "flat") if plain else "pano" if self.hdri.currentData() else ("picture" if self.backdrop.currentData() else "sky")))
             paper = model["background.paper_sky"]
             if paper and self.bg_mode.currentData() == "sky" and model["surface.kind"] != "paper":
                 self.bg_mode.setCurrentIndex(self.bg_mode.findData("paper"))
-            self._paper_under = paper and self.bg_mode.currentData() in ("flat", "pano", "picture")
+            self._paper_under = paper and self.bg_mode.currentData() in ("flat", "gradient", "pano", "picture")
         finally:
             for w in widgets:
                 w.blockSignals(False)
@@ -2870,7 +2898,7 @@ class StudioPanel(QWidget):
 
     def _floor_enable(self, *_a):
         """«Shadow on the floor» can be chosen unless a generated ground is seen as it is."""
-        self.ground_shadow.setEnabled(not self.ground.isChecked() or self.bg_mode.currentData() in ("flat", "transparent"))
+        self.ground_shadow.setEnabled(not self.ground.isChecked() or self.bg_mode.currentData() in ("flat", "gradient", "transparent"))
 
     def _bg_enable(self, *_a):
         """Show the controls of the chosen background only (and say when the output hides it)."""
@@ -3183,6 +3211,10 @@ class StudioPanel(QWidget):
 
     def flat_settings(self) -> dict | None:
         mode = self.bg_mode.currentData()
+        if mode == "gradient":                       # (kept as a plain colour, the bottom one, with the one that fades into it)
+            return {"color": [round(float(c), 4) for c in self.gradient_bottom.rgb()],
+                    "gradient": {"top": [round(float(c), 4) for c in self.gradient_top.rgb()],
+                                 "height": round(_value(self.gradient_height), 2)}}
         if mode not in ("flat", "transparent"):
             return None
         out = {"color": [round(float(c), 4) for c in self.flat_colour.rgb()]}
@@ -3349,6 +3381,9 @@ class StudioPanel(QWidget):
         st.setValue(_SETTINGS + "hdri_light", self.hdri_light.isChecked())
         st.setValue(_SETTINGS + "bg_mode", self.bg_mode.currentData())
         st.setValue(_SETTINGS + "flat_color", ",".join(f"{c:.4f}" for c in self.flat_colour.rgb()))
+        st.setValue(_SETTINGS + "gradient_top", ",".join(f"{c:.4f}" for c in self.gradient_top.rgb()))
+        st.setValue(_SETTINGS + "gradient_bottom", ",".join(f"{c:.4f}" for c in self.gradient_bottom.rgb()))
+        st.setValue(_SETTINGS + "gradient_height", _value(self.gradient_height))
         pic = self.backdrop.currentData()
         st.setValue(_SETTINGS + "backdrop", pic if pic != _CHOOSE else "")
         st.setValue(_SETTINGS + "backdrop_fit", self.backdrop_fit.currentData())

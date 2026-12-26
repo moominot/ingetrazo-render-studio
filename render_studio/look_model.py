@@ -51,8 +51,12 @@ def from_v1(settings) -> dict:
         b = v1["backdrop"]
         out.update({"picture.path": b["path"], "picture.fit": b["fit"], "picture.brightness": b["brightness"]})
     if v1["flat"]:
-        kind = "transparent" if v1["flat"].get("transparent") else "flat"
-        out["flat.colour"] = list(v1["flat"]["color"])
+        fade = v1["flat"].get("gradient")
+        kind = "transparent" if v1["flat"].get("transparent") else "gradient" if fade else "flat"
+        if fade:
+            out.update({"gradient.top": list(fade["top"]), "gradient.bottom": list(v1["flat"]["color"]), "gradient.height": fade["height"]})
+        else:
+            out["flat.colour"] = list(v1["flat"]["color"])
     out["background.kind"] = kind
     out.update(v1.get("fine") or {})
     return out
@@ -189,6 +193,8 @@ def to_v1(values: dict, pass_through: dict | None = None) -> dict:
         flat = {"color": list(v["flat.colour"])}
         if kind == "transparent":
             flat["transparent"] = True
+    elif kind == "gradient":                   # (kept as a plain colour, the bottom one: what an older version shows)
+        flat = {"color": list(v["gradient.bottom"]), "gradient": {"top": list(v["gradient.top"]), "height": v["gradient.height"]}}
     material = {"name": v["ground.material"], "tile": v["ground.material_tile"]} if v["ground.material"] else None
     out = {
         "version": settings_store.VERSION,

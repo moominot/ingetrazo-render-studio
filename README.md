@@ -59,7 +59,7 @@ save…*, *Render the selected scenes* and *Open in Blender…*).
 - **Environment**, in the order a person decides it: **Sun and sky** (date and hour as two sliders, the place and the
   north, sun strength, clouds; stars and moonlight at night), **Shadows** (as rendered, a colour, lines, cross-hatching
   or dots, with an outline), **Background** (the look's sky, a 360° panorama, a fixed picture, a plain colour,
-  transparent or paper), **Ground** (the look's own, grass that grows by itself, asphalt, concrete, sand, snow, wet
+  a gradient of two colours, transparent or paper), **Ground** (the look's own, grass that grows by itself, asphalt, concrete, sand, snow, wet
   pavement, or any material), **Horizon** (a far skyline of mountains, hills, forest or city) and **Fog**.
 - **Section**: the drawing's section planes and section boxes, ticked, renamed or deleted from a list; the cut is closed
   with a **cap** (a material of the drawing, a flat colour, a hatch or the drawing's own fill) with its **outline**, and

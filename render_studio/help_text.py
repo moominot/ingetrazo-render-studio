@@ -141,7 +141,9 @@ through the day (the label says the part of the day: night, dawn, morning, midda
 and the place are folded under <i>Place and date</i>.</td></tr>
 <tr><td valign='top'><b>Background</b></td><td><b>Sky of the look</b>, a <b>360° panorama</b> (see below) or a <b>Fixed
 picture</b>: one flat image behind the model that stays put when the view turns, shown filling the frame (cropped),
-whole (the look's sky around it) or stretched. If the Output tab leaves the sky transparent, no background shows.</td></tr>
+whole (the look's sky around it) or stretched. If the Output tab leaves the sky transparent, no background shows.
+<b>Plain colour</b> puts one colour behind the model and <b>Colour gradient</b> two, the top one fading into the bottom one; <b>Fade
+height</b> says how far down the picture it reaches (less than 100 %: to end it at the horizon). It stays put when the view turns.</td></tr>
 <tr><td valign='top'><b>Render, Preview</b></td><td>In <b>Expert mode</b> (or in Quality, with their eye open): the engine of the final render and the one of the preview. <b>EEVEE</b> is fast (about 3 seconds). <b>Cycles</b> gives the best
 quality (about 5 seconds on an RTX graphics card, slower without one), with truer light bouncing.</td></tr>
 <tr><td valign='top'><b>Quality</b></td><td>Draft, Medium or High: the number of samples. EEVEE uses 16 / 64 / 128 and

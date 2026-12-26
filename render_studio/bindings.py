@@ -37,6 +37,7 @@ def controls(panel) -> dict:
         "pano.brightness": panel.hdri_strength, "pano.height": panel.hdri_height, "pano.light": panel.hdri_light,
         "picture.path": panel.backdrop, "picture.fit": panel.backdrop_fit, "picture.brightness": panel.backdrop_strength,
         "flat.colour": panel.flat_colour,
+        "gradient.top": panel.gradient_top, "gradient.bottom": panel.gradient_bottom, "gradient.height": panel.gradient_height,
         "ground.on": panel.ground, "ground.type": panel.ground_type, "ground.colour": panel.ground_colour,
         "ground.roughness": panel.ground_rough, "ground.offset": panel.ground_offset, "ground.radius": panel.ground_radius,
         "ground.grass_radius": panel.ground_grass, "ground.material": panel.ground_material,

@@ -132,6 +132,10 @@ SHADOW_DRAWS = {"render": "From the render", "colour": "Colour", "lines": "Lines
 #: ``color`` as the screen shows it; ``spacing`` in pixels and ``angle`` in degrees (the hatchings).
 SHADOW_DEFAULT = {"draw": "render", "color": [0.1, 0.12, 0.18], "opacity": 0.5, "spacing": 8.0, "angle": 45.0}
 
+#: The background that fades from one colour to another, both as the screen shows them. ``height``: how far down the picture the top
+#: one reaches, as a part of it; under that, only the bottom one.
+GRADIENT_DEFAULT = {"top": [0.36, 0.58, 0.8], "bottom": [0.96, 0.91, 0.82], "height": 1.0}
+
 #: The distant skyline that hides the line between ground and sky: key → label.
 SKYLINE_TYPES = {"mountains": "Mountains", "hills": "Hills", "forest": "Distant forest", "city": "City skyline",
                  "mountains_real": "Realistic mountains", "forest_real": "Realistic forest"}

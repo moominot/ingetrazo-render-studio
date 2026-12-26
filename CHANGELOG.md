@@ -4,6 +4,9 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **A gradient of two colours as the background** (*Environment ▸ Background ▸ Colour gradient*): a colour at the top that fades into another one, as the
+  sky of a poster or of a Japanese print. **Fade height** says how far down it reaches. It goes with every style, sketch and watercolour
+  included, and a preset keeps it; an older version shows the bottom colour alone.
 - **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
   casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.

@@ -6220,11 +6220,12 @@ def watercolour(arr, style):
 
 
 def paper_behind(arr, colour=None):
-    """A picture with transparency (the sketch) on its paper: white paper, or ``colour`` (the plain-colour background)."""
+    """A picture with transparency (the sketch) on its paper: white paper, or ``colour`` (the background's: one, or
+    one for each pixel)."""
     import numpy as np
     a = arr[..., 3:4]
     out = arr.copy()
-    out[..., :3] = arr[..., :3] * a + np.array(colour or STYLE_PAPER, dtype=np.float32) * (1.0 - a)
+    out[..., :3] = arr[..., :3] * a + np.asarray(STYLE_PAPER if colour is None else colour, dtype=np.float32) * (1.0 - a)
     out[..., 3] = 1.0
     return out
 
@@ -6615,10 +6616,28 @@ class _OverColour:
 FLOOR_SHADOW = 0.35
 
 
+def background_colour(flat, h, w):
+    """What is behind the model, H×W×3 with the top row first: the plain colour, or the one of the top fading into it. The fade has a
+    grain of half a step of an 8-bit picture, always the same one, so that a slow one does not come out in bands."""
+    import numpy as np
+    colour = np.array(flat["color"][:3], dtype=np.float32)
+    fade = flat.get("gradient")
+    if not fade:
+        return np.broadcast_to(colour, (h, w, 3))
+    t = np.clip((np.arange(h, dtype=np.float32) + 0.5) / max(1.0, h * float(fade["height"])), 0.0, 1.0)
+    t = (t * t * (3.0 - 2.0 * t))[:, None, None]           # (it starts and ends softly: no line where it stops)
+    # (mixed as light: as the screen's numbers, two colours apart, such as a blue and an ochre, meet in a dark grey)
+    first, last = (np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) for c in (np.array(fade["top"][:3], dtype=np.float32), colour))
+    out = first * (1.0 - t) + last * t
+    out = np.where(out <= 0.0031308, out * 12.92, 1.055 * np.maximum(out, 1e-6) ** (1.0 / 2.4) - 0.055)
+    grain = np.random.default_rng(0).random((h, w, 1), dtype=np.float32) - 0.5
+    return np.clip(out + grain * (4.0 * t * (1.0 - t)) / 255.0, 0.0, 1.0)      # (none at the ends: exactly the two colours)
+
+
 def over_colour(arr, flat, floor_shadow=None):
     """The model (``arr``, straight alpha) over the plain colour; ``floor_shadow`` (a mask) darkens the colour beside it."""
     import numpy as np
-    bg = np.broadcast_to(np.array(flat["color"][:3], dtype=np.float32), arr.shape[:2] + (3,))
+    bg = background_colour(flat, *arr.shape[:2])
     if floor_shadow is not None and floor_shadow.shape == arr.shape[:2]:
         bg = bg * (1.0 - FLOOR_SHADOW * floor_shadow)[..., None]
     a = arr[..., 3:4]
@@ -6694,7 +6713,7 @@ def render_flat(scene, style, path, flat, lines=None):
                 arr = watercolour(arr, style)
             if sh:
                 arr = paint_shadows(arr, mask, sh)
-            out = paper_behind(overlay_lines(shadow_outline(arr, mask, edge), lines), tuple(flat["color"][:3]))
+            out = paper_behind(overlay_lines(shadow_outline(arr, mask, edge), lines), background_colour(flat, *arr.shape[:2]))
         else:
             if sh:
                 out = paint_shadows(over_colour(arr, flat), mask, sh)

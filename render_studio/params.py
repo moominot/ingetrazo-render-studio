@@ -99,6 +99,7 @@ def _slider(name, tab, group, key, simple=False, when=()):
 
 def _build() -> tuple:
     sh, sk, gr = presets.SHADOW_DEFAULT, presets.SKYLINE_DEFAULT, presets.GROUND_DEFAULT
+    gd = presets.GRADIENT_DEFAULT
     mono = ("surface.kind", ("mono",))
     lux = ("surface.kind", ("lux",))
     xray = ("surface.kind", ("xray",))
@@ -109,6 +110,7 @@ def _build() -> tuple:
     pano = ("background.kind", ("pano",))
     picture = ("background.kind", ("picture",))
     flat = ("background.kind", ("flat",))
+    gradient = ("background.kind", ("gradient",))
     ground = ("ground.on", (True,))
     custom_ground = ("ground.type", ("custom",))       # (and the ground on: ``applies`` follows the chain)
     textured = ("finish.texture", ("paper", "rough", "canvas", "image"))
@@ -217,7 +219,7 @@ def _build() -> tuple:
         _fine("shadows.softness", "environment", "shadows", "Soft shadow edge", "number", 0.0, 0.0, 20.0, 0.5, "{:.1f}°",
               special=OWN, hint="The size of the sun in the sky: small, a sharp edge; large, a soft one"),
         # -- Environment: what is behind
-        Param("background.kind", "environment", "background", "Show", "choice", "sky", choices=("sky", "pano", "picture", "flat", "transparent"), simple=True),
+        Param("background.kind", "environment", "background", "Show", "choice", "sky", choices=("sky", "pano", "picture", "flat", "gradient", "transparent"), simple=True),
         Param("background.paper_sky", "environment", "background", "Paper instead of the sky", "bool", False,
               hint="The sky is left out and paper (or the plain colour) is put behind: what the old Sketch style did"),
         Param("background.sync_style_pano", "environment", "background", "Same background as the style", "bool", False, local=True,
@@ -231,6 +233,11 @@ def _build() -> tuple:
         Param("picture.fit", "environment", "background", "Fit", "choice", "fill", choices=("fill", "fit", "stretch"), when=picture),
         Param("picture.brightness", "environment", "background", "Picture brightness", "number", 0.0, -3.0, 3.0, when=picture),
         Param("flat.colour", "environment", "background", "Colour", "colour", (1.0, 1.0, 1.0), when=flat, simple=True, colour_space="screen"),
+        Param("gradient.top", "environment", "background", "Top colour", "colour", gd["top"], when=gradient, simple=True, colour_space="screen"),
+        Param("gradient.bottom", "environment", "background", "Bottom colour", "colour", gd["bottom"], when=gradient, simple=True,
+              colour_space="screen"),
+        Param("gradient.height", "environment", "background", "Fade height", "number", gd["height"], 0.05, 1.0, when=gradient, simple=True,
+              hint="How far down the picture the top colour reaches before it is all the bottom one"),
         # -- Environment: the ground
         Param("ground.on", "environment", "ground", "Generated ground", "bool", True, simple=True),
         Param("ground.type", "environment", "ground", "Type", "choice", gr["type"], choices=("",) + tuple(presets.GROUND_TYPES) + ("custom",),
