@@ -508,6 +508,47 @@ def save_material(app, name, path) -> str:
     return str(path)
 
 
+def material_file(app, name) -> bytes | None:
+    """The material ``name`` of the document as the bytes of an ``.igmat``, to go inside a preset; None when there is no such
+    material, or in an IngeTrazo without material files."""
+    import tempfile
+    from pathlib import Path
+    from . import preset_material
+    if _igmat() is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="rs-mat-") as folder:
+        path = save_material(app, name, Path(folder) / "material.igmat")
+        return preset_material.clean(Path(path).read_bytes(), keep_blender=True) if path else None
+
+
+def from_preset(app, data) -> tuple:
+    """The material a preset carries (``data``, an ``.igmat``) for this document: ``(name, None, None)`` when the document has
+    one that paints the same, ``(name, Material, settings)`` when it has to be brought in under that name, and
+    ``("", None, None)`` when it cannot be read."""
+    import tempfile
+    from pathlib import Path
+    from . import preset_material
+    if _igmat() is None:
+        return "", None, None
+    data = preset_material.clean(data, keep_blender=True)            # (a preset put in the folder by hand was never imported)
+    if data is None:
+        return "", None, None
+    with tempfile.TemporaryDirectory(prefix="rs-mat-") as folder:
+        path = Path(folder) / "material.igmat"
+        path.write_bytes(data)
+        found = read_materials(path)
+    if not found:
+        return "", None, None
+    mat, spec = found[0]
+    wanted, told = mat.name, preset_material.fingerprint(data)
+    own = re.compile(re.escape(wanted) + r"(?: \(\d+\))?")
+    for name in sorted(getattr(app.scene, "materials", None) or {}, key=lambda n: (n != wanted, n)):
+        if own.fullmatch(name) and preset_material.fingerprint(material_file(app, name)) == told:
+            return name, None, None
+    mat.name = unique_name(app.scene, wanted, _specs(app))
+    return mat.name, mat, spec
+
+
 def read_material(path) -> dict | None:
     """The older ``.rsmat`` file ``path`` as a dict with its pictures' paths made absolute; None when it is not
     one."""

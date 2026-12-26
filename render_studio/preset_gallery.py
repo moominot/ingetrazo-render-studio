@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QGroupBox, QHBoxLayout, QInputDialog, QListWidget, QSizePolicy,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QToolButton, QVBoxLayout)
 
-from . import icons, preset_files, user_presets, widgets
+from . import icons, preset_files, preset_material, user_presets, widgets
 from .i18n import tr
 
 _log = logging.getLogger(__name__)
@@ -160,14 +160,36 @@ class PresetGallery(widgets.Card):
             return None
         return self.folder.load(Path(it.data(_REF)))
 
+    @staticmethod
+    def material(it) -> bytes | None:
+        """The file of the material a listed preset carries, or None."""
+        return preset_files.material_of(Path(it.data(_REF))) if it.data(_KIND) == "own" else None
+
+    def _current_material(self) -> bytes | None:
+        """The file of the material the model wears now by the style, or None."""
+        name = preset_files.material_name(self.panel.settings_dict())
+        if not name:
+            return None
+        from . import material_tools
+        self.panel.material_specs()                    # (a change of the editor still waiting its pause is kept first)
+        return material_tools.material_file(self.panel.app, name)
+
     # -- what is done with them ------------------------------------------------------------
     def apply_item(self, it) -> None:
         got = self.contents(it) if it is not None else None
         if got is None:
             self.panel._set_status(tr("That file is not a Render Studio preset."))
             return
-        self.panel.apply_preset(got[1])
-        self.panel._set_status(tr("Preset «{name}» applied.", name=got[0]))
+        wanted = preset_files.material_name(got[1])
+        brought = self.panel.apply_preset(got[1], self.material(it))
+        now = self.panel.settings_dict()["style"].get("material") or ""
+        if brought:
+            said = tr("Preset «{name}» applied. The drawing has its material now: «{material}».", name=got[0], material=brought)
+        elif wanted and now not in (getattr(self.panel.app.scene, "materials", None) or {}):
+            said = tr("Preset «{name}» applied, but the drawing does not have its material, «{material}».", name=got[0], material=wanted)
+        else:
+            said = tr("Preset «{name}» applied.", name=got[0])
+        self.panel._set_status(said)
 
     def save_current(self) -> None:
         """Ask for a name and keep the look as it is now (asks before replacing one)."""
@@ -190,7 +212,7 @@ class PresetGallery(widgets.Card):
         try:
             existing = self.folder.find(name)
             path = existing if existing is not None else self.folder.free_path(name)
-            preset_files.write(path, name, self.panel.settings_dict(), thumb)
+            preset_files.write(path, name, self.panel.settings_dict(), thumb, self._current_material())
         except (OSError, ValueError) as exc:
             self.panel._set_status(tr("Could not write the file: {error}", error=exc))
             return None
@@ -252,7 +274,7 @@ class PresetGallery(widgets.Card):
     def duplicate_item(self, it) -> None:
         got = self.contents(it)
         if got is not None:
-            self.refresh(str(self.folder.duplicate(got[0], got[1], got[2])))
+            self.refresh(str(self.folder.duplicate(got[0], got[1], got[2], self.material(it))))
 
     def delete_item(self, it) -> None:
         if QMessageBox.question(self.window(), tr("Delete this preset"),
@@ -272,12 +294,16 @@ class PresetGallery(widgets.Card):
         if not path.lower().endswith(preset_files.SUFFIX):
             path += preset_files.SUFFIX
         try:
-            preset_files.write(Path(path), got[0], got[1], got[2])
+            carried = self.material(it)
+            preset_files.write(Path(path), got[0], got[1], got[2], preset_material.clean(carried) if carried else None)
         except (OSError, ValueError) as exc:
             self.panel._set_status(tr("Could not write the file: {error}", error=exc))
             return
         QSettings().setValue(_SETTINGS + "preset_dir", str(Path(path).parent))
-        self.panel._set_status(tr("Preset exported to {path}", path=path))
+        said = tr("Preset exported to {path}", path=path)
+        if preset_material.has_blender(carried):
+            said += " " + tr("What was changed in Blender in its material is not in the file.")
+        self.panel._set_status(said)
 
     def import_file(self, path: str = "") -> None:
         if not path:
@@ -292,7 +318,10 @@ class PresetGallery(widgets.Card):
             return
         self.refresh(str(made))
         QSettings().setValue(_SETTINGS + "preset_dir", str(Path(path).parent))
-        self.panel._set_status(tr("Preset imported. Click it to use it."))
+        said = tr("Preset imported. Click it to use it.")
+        if preset_material.has_blender(preset_files.material_of(Path(path))):
+            said += " " + tr("What was changed in Blender in its material was left out.")
+        self.panel._set_status(said)
 
     def menu_for(self, it) -> QMenu:
         menu = QMenu(self)

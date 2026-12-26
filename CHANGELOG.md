@@ -4,6 +4,12 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 
 ## Not published yet
 
+- **A preset takes its material along:** a style that paints the whole model with a material (*Style ▸ Surface ▸ One colour or material*) keeps it
+  inside the `.rspreset`, with its pictures and settings. Putting the preset on in another drawing, or on another computer, brings the material into
+  the drawing (one undo step with the look); a drawing that has the same one uses its own. From a file of someone else only the material and its
+  pictures are taken: no paths, and nothing made in Blender. Versions before this one open the preset without the material.
+- **A material with a picture on the whole model** now shows it on every face, at its real size. Faces with a plain colour took a single dot of the
+  picture, and those with another picture kept that one's size. Without the generated ground, the material also lost its settings.
 - **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
   casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.

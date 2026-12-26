@@ -47,7 +47,7 @@ save…*, *Render the selected scenes* and *Open in Blender…*).
 *Screenshots made outside IngeTrazo (offscreen, test scene, no Blender), so the Preview and Render buttons are greyed.*
 
 - **Main**: the **presets** (eight built in: Realistic, White model, Sketch, Watercolour, Plan on white, Line drawing,
-  Light analysis, X-ray; your own are `.rspreset` files with their thumbnail); the five **light** buttons; the **camera**
+  Light analysis, X-ray; your own are `.rspreset` files with their thumbnail, pictures and the material their style paints the model with); the five **light** buttons; the **camera**
   (parallel, perspective or two-point perspective, angle of view, depth of field with a **Focus** button that picks the
   sharp point with a click, aperture in Expert); the **quality** of the final picture (Draft, Medium, High).
 - **Style**: how the picture is drawn, in three independent choices that combine. **Surface**: real materials, one colour

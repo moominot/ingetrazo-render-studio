@@ -5884,6 +5884,8 @@ def _one_material(scene, style, st, keep_glass=False):
     model or of the document made as the render would make it)."""
     name = style.get("material") or ""
     if name:
+        _STATE["ground_specs"] = st.get("materials") or {}           # (without a generated ground nobody has set them)
+        _STATE["ground_pbr"] = st.get("pbr") or {}
         mat = next((m for m in _live_materials() if m.name == name), None) or \
             next((m for m in _live_materials() if m.name.startswith(name + ".")), None)
         if mat is None:
@@ -5905,10 +5907,17 @@ def _one_material(scene, style, st, keep_glass=False):
             continue
         if ob.name.startswith("IngeTrazo ground"):
             continue                                    # (the ground has its own colour; see apply_style)
-        if not ob.data.materials:
+        slots = len(ob.data.materials)
+        if not slots:
+            if name and style.get("tile"):
+                _lay_picture(ob.data, ob.matrix_world, style["tile"])
             ob.data.materials.append(mat)
         else:
-            for i in range(len(ob.data.materials)):
+            if name and style.get("tile"):
+                stay = [i for i, own in enumerate(ob.data.materials) if own is mat or
+                        (keep_glass and own is not None and own.get("ingetrazo_finish") in ("glass", "water"))]
+                _lay_picture(ob.data, ob.matrix_world, style["tile"], stay)
+            for i in range(slots):
                 own = ob.data.materials[i]
                 if keep_glass and own is not None and own.get("ingetrazo_finish") in ("glass", "water"):
                     continue
@@ -5916,6 +5925,55 @@ def _one_material(scene, style, st, keep_glass=False):
         n += 1
     say("model", name or "a colour", n, "objects")
     return n
+
+
+def _lay_picture(me, world, tile, stay=()):
+    """The coordinates of a material's picture over the mesh ``me``, as IngeTrazo lays it on a face painted with it (its
+    ``core.texture.projection_basis``), for the faces that were not made for it: a plain colour has none (the whole face took one
+    dot of the picture) and another picture has its own size. ``tile`` = [width, height, degrees], in metres; ``stay``: the
+    slots whose faces keep theirs."""
+    import numpy as np
+    n, corners = len(me.polygons), len(me.loops)
+    if not n:
+        return
+    normals, slot, total = np.empty(n * 3), np.empty(n, dtype=np.int32), np.empty(n, dtype=np.int32)
+    me.polygons.foreach_get("normal", normals)
+    me.polygons.foreach_get("material_index", slot)
+    me.polygons.foreach_get("loop_total", total)
+    todo = ~np.isin(np.clip(slot, 0, max(0, len(me.materials) - 1)), list(stay))
+    if not todo.any():
+        return
+    turn = np.array(world.to_3x3())
+    try:
+        normals = normals.reshape(-1, 3) @ np.linalg.inv(turn)                # (a normal turns by the inverse transpose)
+    except np.linalg.LinAlgError:
+        return
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
+    across = np.stack([-normals[:, 1], normals[:, 0], np.zeros(n)], axis=1)
+    length = np.linalg.norm(across, axis=1)
+    level = length < 1e-3
+    across /= np.maximum(length, 1e-30)[:, None]
+    across[level] = np.where(normals[level, 2:3] > 0, [[1.0, 0.0, 0.0]], [[-1.0, 0.0, 0.0]])
+    up = np.cross(normals, across)
+    up[level] = (0.0, 1.0, 0.0)
+    width, height, degrees = (float(v) for v in tile)
+    if degrees:
+        c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        across, up = across * c + up * s, up * c - across * s
+    co, vertex = np.empty(len(me.vertices) * 3), np.empty(corners, dtype=np.int32)
+    me.vertices.foreach_get("co", co)
+    me.loops.foreach_get("vertex_index", vertex)
+    points = (co.reshape(-1, 3) @ turn.T + np.array(world.translation))[vertex]
+    face = np.repeat(np.arange(n), total)
+    layer = me.uv_layers.active or me.uv_layers.new(name="UVMap")
+    uv = np.empty(corners * 2)
+    layer.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    mine = todo[face]
+    uv[mine, 0] = (np.einsum("ij,ij->i", points, across[face]) / (width if abs(width) > 1e-6 else 1.0))[mine]
+    uv[mine, 1] = (np.einsum("ij,ij->i", points, up[face]) / (height if abs(height) > 1e-6 else 1.0))[mine]
+    layer.data.foreach_set("uv", uv.ravel())
+    me.update()
 
 
 def _whiten_ground():

@@ -7,7 +7,8 @@ drawing or to each render.
 
     preset.json   {"render_studio_preset": 2, "name": "...", "settings": {format 1, without what is not of the look}}
     thumb.png     the thumbnail, when there is one
-    assets/...    the panorama or the picture behind, when the preset has one
+    assets/...    the panorama or the picture behind, when the preset has one; ``material.igmat``, when its style paints the
+                  whole model with a material (``"material"`` in preset.json says where; see preset_material.py)
 
 Pure Python: no Qt.
 """
@@ -18,7 +19,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from . import look_model, params, presets, settings_store, user_presets
+from . import look_model, params, preset_material, presets, settings_store, user_presets
 
 SUFFIX = ".rspreset"
 FILE_KEY = user_presets.FILE_KEY
@@ -66,6 +67,20 @@ def apply_to(current: dict, preset: dict) -> dict:
     return out
 
 
+def material_name(settings: dict | None) -> str:
+    """The material the look paints the whole model with, by name; "" when it does not."""
+    look = look_of(settings or {})
+    if look is None:
+        return ""
+    model = look_model.from_v1(look)
+    return model["surface.material"] if model["surface.kind"] == "mono" else ""
+
+
+def with_material_name(settings: dict, name: str) -> dict:
+    """``settings`` with its style's material called ``name`` (the one it got in the drawing)."""
+    return dict(settings, style=dict(settings.get("style") or {}, material=name))
+
+
 # ---- the ones that come with Render Studio --------------------------------------------------
 def _built(**changes) -> dict:
     model = dict(params.defaults(), **{k.replace("__", "."): v for k, v in changes.items()})
@@ -93,8 +108,9 @@ def builtins() -> list:
 
 
 # ---- the files ----------------------------------------------------------------------------
-def write(path: Path, name: str, settings: dict, thumb: bytes | None = None) -> None:
-    """The preset file ``path``: the look of ``settings``, ``thumb`` (PNG bytes) and the pictures it uses."""
+def write(path: Path, name: str, settings: dict, thumb: bytes | None = None, material: bytes | None = None) -> None:
+    """The preset file ``path``: the look of ``settings``, ``thumb`` (PNG bytes), the pictures it uses and ``material``, the file
+    of the material its style paints the model with (left out when the style has none)."""
     look = look_of(settings)
     if look is None:
         raise ValueError("there are no settings to keep")
@@ -115,6 +131,10 @@ def write(path: Path, name: str, settings: dict, thumb: bytes | None = None) -> 
             assets[member] = source
             look["fine"] = dict(look["fine"], **{key: member})
     data = {FILE_KEY: 2, "name": user_presets.clean_name(name), "settings": look}
+    if material and material_name(look):
+        data["material"] = preset_material.MEMBER
+    else:
+        material = None
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -124,6 +144,8 @@ def write(path: Path, name: str, settings: dict, thumb: bytes | None = None) -> 
             z.writestr("thumb.png", thumb)
         for member, source in assets.items():
             z.write(source, member)
+        if material:
+            z.writestr(preset_material.MEMBER, material)
     tmp.replace(path)
 
 
@@ -181,6 +203,20 @@ def read(path: Path, assets_to: Path | None = None):
     return user_presets.clean_name(data.get("name")) or path.stem, look, thumb
 
 
+def material_of(path: Path) -> bytes | None:
+    """The file of the material the preset ``path`` carries, or None."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            data = json.loads(z.read("preset.json").decode("utf-8"))
+            if not isinstance(data, dict) or data.get("material") != preset_material.MEMBER:
+                return None
+            if z.getinfo(preset_material.MEMBER).file_size > preset_material.MAX_FILE:
+                return None
+            return z.read(preset_material.MEMBER)
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, RuntimeError):
+        return None
+
+
 def _file_name(name: str) -> str:
     kept = "".join(c if c.isalnum() or c in " -_().'·" else "_" for c in name).strip(" .")
     return kept or "preset"
@@ -227,7 +263,7 @@ class Folder:
             out, n = f"{name} {n}", n + 1
         return out
 
-    def save(self, name: str, settings: dict, thumb: bytes | None = None) -> Path:
+    def save(self, name: str, settings: dict, thumb: bytes | None = None, material: bytes | None = None) -> Path:
         """A new preset, or the one of that name anew (its thumbnail stays when none is given)."""
         path = self.find(name)
         if path is None:
@@ -235,7 +271,7 @@ class Folder:
         elif thumb is None:
             old = self.load(path)
             thumb = old[2] if old else None
-        write(path, name, settings, thumb)
+        write(path, name, settings, thumb, material)
         return path
 
     def load(self, path: Path):
@@ -244,21 +280,21 @@ class Folder:
     def set_thumbnail(self, path: Path, thumb: bytes) -> None:
         got = self.load(path)
         if got is not None:
-            write(path, got[0], got[1], thumb)
+            write(path, got[0], got[1], thumb, material_of(path))
 
     def rename(self, path: Path, name: str) -> Path:
         got = self.load(path)
         if got is None:
             return path
         new = self.free_path(name)
-        write(new, name, got[1], got[2])
+        write(new, name, got[1], got[2], material_of(path))
         self.delete(path)
         return new
 
-    def duplicate(self, name: str, settings: dict, thumb: bytes | None = None) -> Path:
+    def duplicate(self, name: str, settings: dict, thumb: bytes | None = None, material: bytes | None = None) -> Path:
         name = self.free_name(name)
         path = self.free_path(name)
-        write(path, name, settings, thumb)
+        write(path, name, settings, thumb, material)
         return path
 
     def delete(self, path: Path) -> None:
@@ -281,7 +317,9 @@ class Folder:
             return None
         name = self.free_name(got[0])
         path = self.free_path(name)
-        write(path, name, got[1], got[2])                      # the pictures go inside the new file…
+        carried = material_of(source)
+        # the pictures go inside the new file (the material written anew: it may come from anyone)…
+        write(path, name, got[1], got[2], preset_material.clean(carried) if carried else None)
         shutil.rmtree(scratch, ignore_errors=True)             # …and come out again when it is used
         return path
 
