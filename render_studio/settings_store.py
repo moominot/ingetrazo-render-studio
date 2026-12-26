@@ -43,6 +43,8 @@ format is a public contract; ``version`` goes up if it ever changes::
                                          #     "light": true|false}
         "backdrop": null,                # or {"path": "...", "fit": "fill"|"fit"|"stretch", "brightness": stops};
                                          #     one flat picture behind the model (not with a 360° one)
+        "flat": null,                    # or {"color": [r, g, b]}: a plain colour behind the model; with "transparent": true,
+                                         #     nothing; with "gradient": {"top": [r, g, b], "height": 0.05..1}, a fade into it
         "output": {"size": "view", "height": 1080, "dpi": 300, "format": "png",
                    "jpeg_quality": 92, "transparent": false},      # see output.py
         "section": {"cap": true, "material": null, "light": "open"},  # see section.py
@@ -98,12 +100,16 @@ def style_parts(raw) -> dict | None:
 
 def flat(raw) -> dict | None:
     """The plain-colour background, cleaned: ``color`` (sRGB 0..1) and, only when it is so, ``transparent``: nothing is
-    painted behind the model; None: none."""
+    painted behind the model; or ``gradient``: ``top`` (sRGB) at the top of the picture fades into ``color``, which it is from
+    ``height`` (a part of the picture) down. None: none."""
     if not isinstance(raw, dict):
         return None
     out = {"color": _colour(raw.get("color"), [1.0, 1.0, 1.0])}
     if raw.get("transparent"):
         out["transparent"] = True
+    elif isinstance(raw.get("gradient"), dict):
+        g, d = raw["gradient"], presets.GRADIENT_DEFAULT
+        out["gradient"] = {"top": _colour(g.get("top"), d["top"]), "height": _num(g.get("height"), 0.05, 1.0, d["height"])}
     return out
 
 
