@@ -4419,8 +4419,8 @@ def _pale_water(scene):
 
 def _open_windows(scene):
     """The panes of clear glass taken away while the light of a room is measured: a pane stops the light of the sky there,
-    however clear it is. Returns what to call to put them back."""
-    slots, objects, group = [], [], None
+    however clear it is. Returns what to call to put them back, and the part of the light that goes through them."""
+    slots, objects, group, clear = [], [], None, []
     marker = bpy.data.materials.new("Render Studio open window")
 
     def back():
@@ -4441,6 +4441,10 @@ def _open_windows(scene):
                 if mat is not None and mat != marker and float(mat.get("studio_glass_alpha", 1.0)) <= 0.5:
                     slots.append((slot, mat))
                     slot.material = marker
+                    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                    if bsdf is not None and not bsdf.inputs["Base Color"].is_linked:
+                        tone = bsdf.inputs["Base Color"].default_value
+                        clear.append(0.2126 * tone[0] + 0.7152 * tone[1] + 0.0722 * tone[2])
             if any(slot.material == marker for slot in ob.material_slots):      # (its mesh may be another's, already marked)
                 if group is None:
                     group = bpy.data.node_groups.new("Render Studio open windows", "GeometryNodeTree")
@@ -4460,7 +4464,7 @@ def _open_windows(scene):
     except Exception:
         back()
         raise
-    return back
+    return back, sum(clear) / len(clear) if clear else 1.0
 
 
 #: What the invisible floor sends back of the light it gets: as Cycles' shadow catcher, which is a surface with no material.
@@ -4547,16 +4551,16 @@ def _light_grid(scene, name, lo, hi, grid, patches, around=None):
     return probe
 
 
-def _measure_room(scene, lo, hi):
+def _measure_room(scene, lo, hi, clear=1.0):
     """The light of the room between two corners, in its own grid. When the graphics card has no room for so many patches, with
-    fewer. Without it the room has the light of the grid over the model."""
+    fewer. ``clear``: the part of the light that the panes let in. Without it the room has the light of the grid over the model."""
     t0 = time.perf_counter()
     grid = _bounce_grid(hi - lo, ROOM_CELL)
     margin = Vector((ROOM_AROUND,) * 3)
     patches = _patches_in(scene, lo - margin, hi + margin)
     while patches > BOUNCE_PATCHES:
         probe = _light_grid(scene, ROOM_NAME, lo, hi, grid, patches, ROOM_AROUND)
-        for attr, value in (("intensity", ROOM_GAIN), ("bake_samples", ROOM_LOOKS), ("grid_bake_samples", ROOM_LOOKS)):
+        for attr, value in (("intensity", ROOM_GAIN * clear), ("bake_samples", ROOM_LOOKS), ("grid_bake_samples", ROOM_LOOKS)):
             if hasattr(probe.data, attr):
                 setattr(probe.data, attr, value)
         bpy.context.view_layer.update()
@@ -4623,9 +4627,9 @@ def bounced_light(scene, st):
         bpy.ops.object.lightprobe_cache_bake(subset="ACTIVE")
         inside = False
         if room is not None:
-            panes = _open_windows(scene)
+            panes, clear = _open_windows(scene)
             layer.update()
-            inside = _measure_room(scene, *room)
+            inside = _measure_room(scene, *room, clear if bpy.data.objects.get("IngeTrazo sun") else 1.0)       # (at night, the lamps')
         if hasattr(scene.eevee, "fast_gi_distance"):
             scene.eevee.fast_gi_distance = ROOM_RAYS if inside else 0.0
     except Exception as exc:                           # never lose the render over it

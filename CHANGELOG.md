@@ -7,7 +7,8 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 - **Interiors with EEVEE:** a room came out far too dark, with stains and with light that leaked through the walls. When the camera is inside, the light
   that bounces is now measured a second time, much finer, for its room alone (as Blender's users do by hand: a small light probe in the big one), with
   the window panes out of the way, which stopped the light of the sky. It is closer to Cycles, not the same. Outdoors nothing changes.
-  The walls are free of stains: the measure looks in three times as many directions.
+  Open walls are free of stains: the measure looks in three times as many directions (some are left right behind furniture). The light that comes in
+  is dimmed as much as the panes' colour stops, as in Cycles.
   The **Interior** look no longer forces Cycles: with the engine on **Automatic** it uses EEVEE, in the preview and in the render (a test room at 1920 × 1080
   on an RTX 5070 Ti: 4 s, against 10 s in Cycles at medium quality and 21 s at high), and an engine that was chosen stays.
 - **The sun comes in through the glass with Cycles:** a pane that refracts stopped it, so rooms were dark and had no sunlight on the floor. The sun and the
