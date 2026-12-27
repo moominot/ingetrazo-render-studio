@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from . import view_camera
@@ -57,6 +58,9 @@ DRAFT_SAMPLES = 8
 #: of the moving frames, the quick image and the draft (each denoised).
 CYCLES_SAMPLES = {"motion": 2, "quick": 4, "draft": 32}
 
+
+#: The file of the raw pixels of what Blender draws, in the work folder; {}: which Blender (one that is quitting may still hold its own).
+RAW_NAME = "live-frame-{}.raw"
 
 #: The widest draft «High» makes, however big the window and the final picture (pixels).
 MAX_SHARP_WIDTH = 2560
@@ -89,7 +93,7 @@ def _copy_camera(cam):
 
 
 class LiveSession(QObject):
-    image = Signal(object)          # Path of a new image
+    image = Signal(object)          # a new image: its Path, or a QImage when it came as raw pixels (a moving camera's)
     state = Signal(str)             # what it is doing, for the status line
     line = Signal(str)              # a line Blender said while it makes a final picture (the progress)
 
@@ -118,6 +122,7 @@ class LiveSession(QObject):
         self._count = 0
         self.follow_camera = True
         self.follow_changes = True
+        self._asked_size = (0, 0)              # the picture being made, in pixels
         self._final = None                     # (done, refused) callbacks while it makes a final picture
         self._force = False                    # «Update»: take the model and materials as they are now, once
         self.loads = 0                         # how many times the scene was loaded (for tests)
@@ -268,19 +273,21 @@ class LiveSession(QObject):
         if moving:
             self._seen_key = cam_key
             self._still_since = now
-        key = self._wanted_key()
+        resting = not moving and (now - self._still_since) * 1000 >= self._rest()
+        # (What the scene should be is only asked once the camera rests, when it can be rebuilt: it takes a while on a big drawing,
+        # and meanwhile the frames of the scene as it is go on.)
+        key = self._wanted_key() if resting or self._scene_key is None else self._scene_key
         if key != self._scene_key:
             # A change: rebuilt once the camera is not moving; an image on its way, or a
             # build under way (another change just before), finishes first.
             building = (self._proc is not None and not self._ready
                         and self._proc.state() != QProcess.NotRunning)
-            if (not moving and not self._busy and not building
-                    and (now - self._still_since) * 1000 >= self._rest()):
+            if resting and not self._busy and not building:
                 self._load(key)
             return
         if not self._ready or self._busy:
             return
-        if moving or (now - self._still_since) * 1000 < self._rest():
+        if not resting:
             if cam_key != self._motion_key and cam_key != self._quick_key:
                 self._render(cam_key, "motion")          # the camera moves: a frame as it is now
             return
@@ -430,6 +437,8 @@ class LiveSession(QObject):
             req["camera"] = view_camera.camera_dict(self.panel.app.viewport.camera)
         req["samples"] = samples
         req["kind"] = kind
+        req["raw"] = str(self._work / RAW_NAME.format(self.starts % 4))        # (used only for the pictures Blender draws: the others come as ``output``)
+        self._asked_size = (width, height)
         kept = self.frozen_camera if not self.follow_camera else None
         self._asked_camera = _copy_camera(kept if kept is not None else self.panel.app.viewport.camera)
         # The outlines are drawn here (outlines.py: tenths of a second on an ordinary model, seconds on a very big one, and the 3D view
@@ -494,11 +503,26 @@ class LiveSession(QObject):
             elif line.startswith("INGETRAZO done "):
                 self._busy = False
                 self.shown_camera = self._asked_camera
-                self.image.emit(Path(line[len("INGETRAZO done "):].strip()))
+                picture = self._picture(Path(line[len("INGETRAZO done "):].strip()))
+                if picture is not None:
+                    self.image.emit(picture)
                 if self._done_key is not None and self._done_key == self._quick_key:
                     self.state.emit("Live view: in sync")
                 if self._motion_key is not None and self._motion_key != self._quick_key and self._timer.isActive():
                     QTimer.singleShot(0, self._next_frame)      # (the camera moves: not a poll's wait between frames)
+
+    def _picture(self, path: Path):
+        """The picture Blender says it made: its path, or a QImage of the raw pixels (None: they could not be read)."""
+        if path.suffix != ".raw":
+            return path
+        w, h = self._asked_size
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return None
+        if len(data) != w * h * 4:
+            return None
+        return QImage(data, w, h, 4 * w, QImage.Format_RGBX8888).copy()
 
     def _next_frame(self) -> None:
         if self.active and self._timer.isActive():

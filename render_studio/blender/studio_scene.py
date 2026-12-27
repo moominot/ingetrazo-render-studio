@@ -5679,14 +5679,15 @@ def as_draft(scene):
 # picture's size). Drawn as the 3D view of Blender draws it, the scene stays there and a picture takes hundredths of a second.
 
 #: The time a frame of a moving camera may take (ms) and the most samples it has: fewer when the model is heavy.
-DRAW_MS, DRAW_SAMPLES = 60.0, 8
+DRAW_MS, DRAW_SAMPLES = 25.0, 8
 _DRAW = {}
 
 
 def forget_drawing():
     """Lets go of what the drawing keeps in the graphics card (the scene is about to change, or to be rendered for good)."""
     off, img = _DRAW.pop("off", None), _DRAW.pop("image", None)
-    _DRAW.pop("cost", None)
+    _DRAW.pop("costs", None)
+    _DRAW.pop("map", None)
     if off is not None:
         off.free()
     try:
@@ -5717,11 +5718,39 @@ def is_plain(scene, style):
                 or shadows_of(scene) or outline_of(scene) or textured(fine_of(scene)))
 
 
-def draw_picture(scene, path, w, h, samples=None):
-    """The picture of the camera drawn as the 3D view draws it, to ``path`` (a PNG). ``samples`` None: as many as fit in
-    DRAW_MS. False when this Blender cannot (no graphics card, an older version): it is not tried again."""
-    if _DRAW.get("cannot"):
+def moving_samples(costs, n):
+    """How many samples the next frame of a moving camera takes, after one of ``n``. ``costs``: what a frame of each number of
+    samples took (ms). One more only when it fits in DRAW_MS: two may take far more than twice one."""
+    if n > 1 and costs[n] > DRAW_MS:
+        return n - 1
+    for k in costs:                                    # (what was too slow once is tried again after a while: the view changes)
+        if k > n:
+            costs[k] *= 0.99
+    more = costs.get(n + 1, costs[n] * (n + 1) / n)
+    return n + 1 if n < DRAW_SAMPLES and more < 0.9 * DRAW_MS else n
+
+
+def write_raw(path, pixels, w, h):
+    """The drawn picture as it is in memory (RGBA, 8 bits, rows from the top) to ``path``, a file that stays open: the program
+    reads it as soon as it is told, and nothing is compressed or converted on the way. False when the file cannot be written."""
+    import numpy as np
+    key = (path, w, h)
+    try:
+        if _DRAW.get("map", (None,))[0] != key:
+            _DRAW.pop("map", None)                     # (closed first: Windows does not resize a file in use)
+            _DRAW["map"] = (key, np.memmap(path, dtype=np.uint8, mode="w+", shape=(h, w, 4)))
+    except OSError:
         return False
+    _DRAW["map"][1][:] = np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 4)[::-1]
+    return True
+
+
+def draw_picture(scene, path, w, h, samples=None, raw=None):
+    """The picture of the camera drawn as the 3D view draws it, to ``raw`` when it is given (much faster: :func:`write_raw`) or
+    to ``path`` (a PNG). ``samples`` None: as many as fit in DRAW_MS. The file it is in, or None when this Blender cannot (no
+    graphics card, an older version): it is not tried again."""
+    if _DRAW.get("cannot"):
+        return None
     try:
         import gpu
         import numpy as np
@@ -5731,20 +5760,17 @@ def draw_picture(scene, path, w, h, samples=None):
         space, region = next((a.spaces.active, reg) for sc in bpy.data.screens for a in sc.areas if a.type == "VIEW_3D"
                              for reg in a.regions if reg.type == "WINDOW")
         if _DRAW.get("size") != (w, h) or "off" not in _DRAW:
-            cost = _DRAW.get("cost")
             forget_drawing()
             for ob in scene.objects:                   # (the 3D view has its own idea of what is hidden)
                 if ob.hide_viewport != ob.hide_render:
                     ob.hide_viewport = ob.hide_render
-            _DRAW["off"], _DRAW["size"] = gpu.types.GPUOffScreen(w, h, format="RGBA16F"), (w, h)
+            _DRAW["off"], _DRAW["size"] = gpu.types.GPUOffScreen(w, h, format="RGBA8"), (w, h)
             _DRAW["image"] = bpy.data.images.new("Render Studio live", w, h, alpha=False)
-            if cost:
-                _DRAW["cost"] = cost
         shading = space.shading
         shading.type, shading.use_compositor = "RENDERED", "ALWAYS"
         space.overlay.show_overlays = False
-        cost = _DRAW.get("cost")
-        n = samples or (max(1, min(DRAW_SAMPLES, int(DRAW_MS / cost))) if cost else 2)
+        costs = _DRAW.setdefault("costs", {})
+        n = samples or _DRAW.get("samples", 1)
         scene.eevee.taa_samples = n
         layer, cam, off, img = bpy.context.view_layer, scene.camera, _DRAW["off"], _DRAW["image"]
         layer.update()
@@ -5754,17 +5780,20 @@ def draw_picture(scene, path, w, h, samples=None):
                         do_color_management=True, draw_background=True)
         pixels = off.texture_color.read()
         if samples is None:
-            took = (time.perf_counter() - start) * 1000.0 / n
-            _DRAW["cost"] = took if cost is None else (cost + took) / 2.0
+            took = (time.perf_counter() - start) * 1000.0
+            costs[n] = (costs.get(n, took) + took) / 2.0
+            _DRAW["samples"] = moving_samples(costs, n)
         pixels.dimensions = w * h * 4
-        img.pixels.foreach_set(np.array(pixels, dtype=np.float32))
+        if raw and write_raw(raw, pixels, w, h):
+            return raw
+        img.pixels.foreach_set(np.frombuffer(pixels, dtype=np.uint8).astype(np.float32) / 255.0)
         img.filepath_raw, img.file_format = path, "PNG"
         img.save()
-        return True
+        return path
     except Exception as exc:  # noqa: BLE001 - the render makes it, slower
         say("cannot draw the moving picture", type(exc).__name__, exc)
         _DRAW["cannot"] = True
-        return False
+        return None
 
 
 def serve(scene, figures):
@@ -5847,9 +5876,10 @@ def serve(scene, figures):
         lawn = kind == "draft" and wears_solid_lawn(scene)
         if (kind in ("motion", "quick") or lawn) and not req.get("lines") and is_plain(scene, _STATE.get("style")):
             fit_vignette(scene)
-            if draw_picture(scene, req["output"], w, h, None if kind == "motion" else max(1, int(req.get("samples", 16))) if lawn
-                            else DRAW_SAMPLES if fine else 2):
-                say("done", req["output"])
+            drawn = draw_picture(scene, req["output"], w, h, None if kind == "motion" else max(1, int(req.get("samples", 16))) if lawn
+                                 else DRAW_SAMPLES if fine else 2, raw=req.get("raw"))
+            if drawn:
+                say("done", drawn)
                 continue
         if fine and kind == "draft":
             core["set_samples"](scene, 2 * int(req.get("samples", 16)))

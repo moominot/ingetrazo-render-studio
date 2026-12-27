@@ -2239,9 +2239,10 @@ class StudioPanel(QWidget):
             self._live.set_follow_changes(self.commands.follow_changes.isChecked())
 
     def _live_image(self, path):
-        """A frame of the live view: into the window while it shows the preview."""
+        """A frame of the live view (its path, or a QImage): into the window while it shows the preview."""
         self._prep_close()                        # the first picture: the modal is no longer needed
-        if not Path(path).is_file() or self.window is None or self.window.mode != "preview":
+        there = not path.isNull() if isinstance(path, QImage) else Path(path).is_file()
+        if not there or self.window is None or self.window.mode != "preview":
             return
         self.window.show_draft(path)
         self.window.set_preview_info(self._preview_info())

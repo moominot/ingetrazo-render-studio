@@ -1,6 +1,6 @@
 """A stand-in for `blender -b --python studio_scene.py -- job.json` in serve mode:
 same protocol (INGETRAZO ready / done; {"reload": job} and {"update": job} build another job's scene in the
-same process), writes a plain PNG per request. For tests only."""
+same process), writes a plain PNG per request (the raw pixels, as the real one does, for a moving camera's). For tests only."""
 import json, os, struct, sys, zlib
 log = os.environ.get("FAKE_BLENDER_LOG")
 def note(text):
@@ -37,6 +37,11 @@ for line in sys.stdin:
         print("INGETRAZO ready", flush=True)
         continue
     n += 1
-    png(req["output"], max(1, int(req["width"]) // 8), max(1, int(req["height"]) // 8), (40 + n * 20 % 200, 90, 160))
+    out, colour = req["output"], (40 + n * 20 % 200, 90, 160)
+    if req.get("kind") == "motion" and req.get("raw"):
+        out = req["raw"]
+        with open(out, "wb") as f: f.write(bytes((*colour, 255)) * (int(req["width"]) * int(req["height"])))
+    else:
+        png(out, max(1, int(req["width"]) // 8), max(1, int(req["height"]) // 8), colour)
     note(f"render {n} samples={req.get('samples')} width={req.get('width')} eye={req['camera']['eye']}")
-    print("INGETRAZO done", req["output"], flush=True)
+    print("INGETRAZO done", out, flush=True)

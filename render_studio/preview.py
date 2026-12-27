@@ -1254,10 +1254,11 @@ class ImageWindow(QWidget):
 
     # -- the picture --------------------------------------------------------------------------
     def show_draft(self, path) -> None:
-        """A frame of the live view (not retouched; keeps the zoom and place)."""
-        pm = QPixmap(str(path))
+        """A frame of the live view, its path or a QImage (not retouched; keeps the zoom and place)."""
+        raw = isinstance(path, QImage)
+        pm = QPixmap.fromImage(path) if raw else QPixmap(str(path))
         if not pm.isNull():
-            self.path = Path(path)
+            self.path = None if raw else Path(path)
             self.view.set_pixmap(pm)
             self._sync_snapshot()
 
