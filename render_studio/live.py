@@ -62,6 +62,10 @@ CYCLES_SAMPLES = {"motion": 2, "quick": 4, "draft": 32}
 #: The file of the raw pixels of what Blender draws, in the work folder; {}: which Blender (one that is quitting may still hold its own).
 RAW_NAME = "live-frame-{}.raw"
 
+#: How Blender starts to draw in a window nobody sees: small and without taking the keyboard until the script hides it, and with
+#: made-up events only, so that the person's mouse and keys never reach it.
+WINDOW_ARGS = ["--enable-event-simulate", "--no-window-focus", "--window-geometry", "0", "0", "200", "120"]
+
 #: The widest draft «High» makes, however big the window and the final picture (pixels).
 MAX_SHARP_WIDTH = 2560
 #: The preview's quality: how big the frames are (a factor of the draft's width) and how many samples they take (a factor too,
@@ -106,6 +110,8 @@ class LiveSession(QObject):
         self._timer.setInterval(poll_ms)
         self._timer.timeout.connect(self._poll)
         self._proc = None
+        self._windowed = False                 # that Blender draws in a hidden window of its own (see _wants_window)
+        self._window_ends = 0                  # how many of those ended by themselves
         self._ready = self._busy = False
         self._buf = ""
         self._scene_key = self._seen_key = None
@@ -319,10 +325,17 @@ class LiveSession(QObject):
         except Exception:  # noqa: BLE001
             return None
 
+    def _wants_window(self) -> bool:
+        """The live Blender draws in a window of its own, hidden: with EEVEE that is some ten times faster than asking it for
+        pictures (studio_scene.LiveWindow). Only on Windows, where a window can be hidden and still drawn; not again when it
+        ended by itself twice."""
+        return (sys.platform == "win32" and self._argv_factory is None and self._window_ends < 2
+                and self.panel.live_engine() == "eevee")
+
     def _load(self, key) -> None:
         from core import render_blender as rb
         running = (self._proc is not None and self._ready
-                   and self._proc.state() == QProcess.Running)
+                   and self._proc.state() == QProcess.Running and self._windowed == self._wants_window())
         if not running:
             if self._proc is not None:
                 _log.info("live Blender restarted (ready %s, state %s)", self._ready, self._proc.state())
@@ -374,7 +387,9 @@ class LiveSession(QObject):
                 found = self.panel.blender()
                 if found is None:
                     raise RuntimeError("Blender was not found. Set it up in IngeTrazo's Render tab first.")
-                argv = [*found.command, "-b", "--factory-startup", "--python", str(script), "--", str(job)]
+                self._windowed = self._wants_window()
+                how = WINDOW_ARGS if self._windowed else ["-b"]
+                argv = [*found.command, *how, "--factory-startup", "--python", str(script), "--", str(job)]
         except Exception as exc:  # noqa: BLE001 - say it, never crash the app
             _log.exception("live view could not start")
             self.state.emit(f"Live view stopped: {exc}")
@@ -533,6 +548,7 @@ class LiveSession(QObject):
             return
         self.ended_tail = list(self.tail)      # what it said last (for the log and tests)
         self._proc = None
+        self._window_ends += self._windowed
         self._ready = self._busy = False
         if self.active:
             self._scene_key = None             # try again at the next rest

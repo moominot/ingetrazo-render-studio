@@ -35,6 +35,7 @@ panel = P.StudioPanel(A)
 look = os.environ.get("LOOK", "clear")
 panel.apply_settings(settings_store.clean({"version": 1, "look": look}))
 fac = None
+if os.environ.get("NOWIN"): LiveSession._wants_window = lambda self: False      # Blender without its hidden window
 if HOW == "bpy":
     fac = lambda job, script: [sys.executable, str(script), "--", str(job)]
     panel.blender = lambda: object()
@@ -77,6 +78,28 @@ if ok:
         lat.append(round((got[-1][0] - t) * 1000))
         wait(lambda: live._done_key is not None and not live._busy, 20)
     res["move_during_draft_ms"] = lat
+    rest = lambda: live._done_key is not None and not live._busy and live._ready
+    def snap(name): qa.processEvents(); panel.window.picture().save(OUT + "." + name + ".png")
+    def after(name, change):
+        got.clear(); n = live.starts; t = time.perf_counter(); change(); wait(lambda: live._scene_key != seen[0] or not live._ready, 20); good = wait(rest, 170)
+        res[name] = {"ok": good, "first_ms": round((got[0][0] - t) * 1000) if got else None, "all_ms": round((time.perf_counter() - t) * 1000), "restarted": live.starts - n, "status": panel.status.text()}
+        seen[0] = live._scene_key; snap(name); print("STEP", name, res[name], flush=True)
+    seen = [live._scene_key]; cam.yaw = yaw; time.sleep(0.05); qa.processEvents(); wait(lambda: False, 0.6); wait(rest, 60); snap("quieta")
+    res["window"] = [getattr(live, "_windowed", None), live.starts]
+    if not os.environ.get("QUICK"):
+        after("look", lambda: panel.apply_settings(settings_store.clean({"version": 1, "look": "golden_hour"})))
+        res["moving_after_look"] = run(3); wait(rest, 60)
+        def edit():
+            sc.groups.pop() if sc.groups else None
+            sc.content_version = getattr(sc, "content_version", 0) + 1
+        after("model", edit); res["moving_after_model"] = run(3); wait(rest, 60)
+        ended = []; t = time.perf_counter(); f = os.path.abspath(OUT + ".final.png")
+        started = live.render_final(cam, f, 1920, 1080, 32, "eevee", lambda p: ended.append(str(p)), lambda: ended.append("refused"))
+        wait(lambda: ended, 170); res["final"] = [started, ended, round(time.perf_counter() - t, 1)]; print("STEP final", res["final"], flush=True)
+        res["moving_after_final"] = run(3); wait(rest, 60)
+        i = panel.preview_quality.findData("high"); panel.preview_quality.setCurrentIndex(i); live.quality_changed(); wait(lambda: False, 0.5); wait(rest, 60); res["high"] = run(3); wait(rest, 60); snap("alta"); res["high_size"] = [panel.window.picture().width(), panel.window.picture().height()]
+    res["starts"], res["ended"] = live.starts, getattr(live, "ended_tail", [])[-12:]
+    res["said"] = [l for l in live.tail if "INGETRAZO done" not in l][-12:]
     res["job"] = str(live._work / "job.json")
 json.dump(res, open(OUT, "w"), indent=1); print("E2E", json.dumps(res), flush=True)
 pic = panel.window.picture(); pic.save(OUT + ".png")

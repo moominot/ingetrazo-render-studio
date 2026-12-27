@@ -5374,7 +5374,9 @@ def build(job):
     same Blender, when the live view sends a new job (no restart)."""
     st = job.get("studio") or {}
     _STATE.update(pristine={}, sig=None, specs=None, pbr=None, figures=None, lights=None, model_token=None)
-    if job.get("expert") and not bpy.app.background:
+    if job.get("serve") and not bpy.app.background:
+        LiveWindow.blank_scene()             # (the hidden window of the live view: it must outlive the scene)
+    elif job.get("expert") and not bpy.app.background:
         # A Blender with a window: reading the factory settings would leave it without the window's
         # context (no active object); the scene it started with is emptied instead.
         for coll in (bpy.data.objects, bpy.data.collections, bpy.data.meshes, bpy.data.materials,
@@ -5686,6 +5688,8 @@ _DRAW = {}
 def forget_drawing():
     """Lets go of what the drawing keeps in the graphics card (the scene is about to change, or to be rendered for good)."""
     off, img = _DRAW.pop("off", None), _DRAW.pop("image", None)
+    if _DRAW.get("window") is not None:
+        _DRAW["window"].undress()
     _DRAW.pop("costs", None)
     _DRAW.pop("map", None)
     if off is not None:
@@ -5805,98 +5809,362 @@ def serve(scene, figures):
     :func:`update`), ``{"quit": true}`` ends. «ready» after each build, «done <file>» after each image."""
     say("ready")
     for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except ValueError:
-            say("error", "bad request")
-            continue
-        if req.get("quit"):
+        state = answer(scene, figures, line)
+        if state is None:
             break
-        if req.get("reload") or req.get("update_model") or req.get("update") or req.get("final"):
-            forget_drawing()
-        if req.get("reload"):
-            try:
-                with open(req["reload"], encoding="utf-8") as fh:
-                    job = json.load(fh)
-                scene, figures = build(job)
-            except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
-                say("error", "reload failed", exc)
-                raise
-            say("ready")
-            continue
-        if req.get("update_model"):
-            try:
-                with open(req["update_model"], encoding="utf-8") as fh:
-                    job = json.load(fh)
-                scene, figures = update_model(job)
-            except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
-                say("error", "model update failed", exc)
-                raise
-            say("ready")
-            continue
-        if req.get("update"):
-            try:
-                with open(req["update"], encoding="utf-8") as fh:
-                    job = json.load(fh)
-                scene, figures = update(job)
-            except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
-                say("error", "update failed", exc)
-                raise
-            say("ready")
-            continue
-        w, h = int(req["width"]), int(req["height"])
-        r = scene.render
-        if req.get("final"):
-            if not as_final(scene):                    # (sparser draft grass): the app builds the final scene in a Blender of its own
-                say("final refused")
-                continue
-            say("final", "the live scene, as the final picture")
-        set_view(scene, req["camera"], w, h)
-        if req.get("final") or req.get("kind") == "draft":
-            refresh_bounced_light(scene)
-        set_dof(scene, req["camera"], _DOF["amount"], _DOF["focus"], _DOF["fstop"])
-        core["face_figures"](figures, req["camera"])
-        core["set_samples"](scene, int(req.get("samples", 16)))
-        if "people_time" in req:                       # people walking in a video
-            set_people_time(req["people_time"])
-        if "water_time" in req:                        # moving water in a video
-            set_water_time(req["water_time"])
-        if req.get("persistent"):                      # many pictures of one scene (a video): Cycles keeps it loaded
-            scene.render.use_persistent_data = True
-            if scene.render.engine == "CYCLES" and hasattr(scene.cycles, "denoising_use_gpu"):
-                scene.cycles.denoising_use_gpu = True  # (on the processor it takes most of a big frame's time)
-        r.resolution_x, r.resolution_y = w, h
-        r.filepath = req["output"]
-        kind = req.get("kind") if r.engine != "CYCLES" and not req.get("final") else None     # (the live view's: motion, quick or draft)
-        fine = fine_eevee(scene, kind != "motion") if kind else False
-        # (With a lawn of one mesh the draft is drawn too: a render would load it all again, seconds in which the view does not move.)
-        lawn = kind == "draft" and wears_solid_lawn(scene)
-        if (kind in ("motion", "quick") or lawn) and not req.get("lines") and is_plain(scene, _STATE.get("style")):
-            fit_vignette(scene)
-            drawn = draw_picture(scene, req["output"], w, h, None if kind == "motion" else max(1, int(req.get("samples", 16))) if lawn
-                                 else DRAW_SAMPLES if fine else 2, raw=req.get("raw"))
-            if drawn:
-                say("done", drawn)
-                continue
-        if fine and kind == "draft":
-            core["set_samples"](scene, 2 * int(req.get("samples", 16)))
-        say("rendering", w, "x", h)
-        held = capture_light(scene, req["output"], req.get("psd_parts") or ("light",)) if req.get("final") and req.get("psd_layers") else None
-        render_styled(scene, _STATE.get("style"), req["output"], req.get("lines"))
-        if req.get("final"):
-            say_effects_lost()
-        want_depth = bool(req.get("depth")) and not is_xray(_STATE.get("style"))        # (in the X-ray everything is glass: no depth to retouch)
-        if req.get("final") and (want_depth or req.get("keep_materials") or req.get("keep_light")):
-            save_depth(scene, req["output"], want_depth, bool(req.get("keep_materials")), bool(req.get("keep_light")), held)
-        if req.get("final") and req.get("psd_layers"):
-            save_layers(scene, req["output"], req.get("layer_names"), held, req.get("psd_parts"))
-        if req.get("final"):
-            as_draft(scene)
-        say("done", req["output"])
+        scene, figures = state
 
+
+def answer(scene, figures, line):
+    """Does what one ``line`` of the live view asks (see :func:`serve`). Returns the (scene, figures) there are after it, None to quit."""
+    line = line.strip()
+    if not line:
+        return scene, figures
+    try:
+        req = json.loads(line)
+    except ValueError:
+        say("error", "bad request")
+        return scene, figures
+    if req.get("quit"):
+        return None
+    if req.get("reload") or req.get("update_model") or req.get("update") or req.get("final"):
+        forget_drawing()
+    if req.get("reload"):
+        try:
+            with open(req["reload"], encoding="utf-8") as fh:
+                job = json.load(fh)
+            scene, figures = build(job)
+        except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
+            say("error", "reload failed", exc)
+            raise
+        say("ready")
+        return scene, figures
+    if req.get("update_model"):
+        try:
+            with open(req["update_model"], encoding="utf-8") as fh:
+                job = json.load(fh)
+            scene, figures = update_model(job)
+        except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
+            say("error", "model update failed", exc)
+            raise
+        say("ready")
+        return scene, figures
+    if req.get("update"):
+        try:
+            with open(req["update"], encoding="utf-8") as fh:
+                job = json.load(fh)
+            scene, figures = update(job)
+        except Exception as exc:  # noqa: BLE001 - say it; the app starts a new Blender
+            say("error", "update failed", exc)
+            raise
+        say("ready")
+        return scene, figures
+    w, h = int(req["width"]), int(req["height"])
+    r = scene.render
+    if req.get("final"):
+        if not as_final(scene):                    # (sparser draft grass): the app builds the final scene in a Blender of its own
+            say("final refused")
+            return scene, figures
+        say("final", "the live scene, as the final picture")
+    set_view(scene, req["camera"], w, h)
+    if req.get("final") or req.get("kind") == "draft":
+        refresh_bounced_light(scene)
+    set_dof(scene, req["camera"], _DOF["amount"], _DOF["focus"], _DOF["fstop"])
+    core["face_figures"](figures, req["camera"])
+    core["set_samples"](scene, int(req.get("samples", 16)))
+    if "people_time" in req:                       # people walking in a video
+        set_people_time(req["people_time"])
+    if "water_time" in req:                        # moving water in a video
+        set_water_time(req["water_time"])
+    if req.get("persistent"):                      # many pictures of one scene (a video): Cycles keeps it loaded
+        scene.render.use_persistent_data = True
+        if scene.render.engine == "CYCLES" and hasattr(scene.cycles, "denoising_use_gpu"):
+            scene.cycles.denoising_use_gpu = True  # (on the processor it takes most of a big frame's time)
+    r.resolution_x, r.resolution_y = w, h
+    r.filepath = req["output"]
+    kind = req.get("kind") if r.engine != "CYCLES" and not req.get("final") else None     # (the live view's: motion, quick or draft)
+    fine = fine_eevee(scene, kind != "motion") if kind else False
+    # (With a lawn of one mesh the draft is drawn too: a render would load it all again, seconds in which the view does not move.)
+    lawn = kind == "draft" and wears_solid_lawn(scene)
+    # (Blender's own window, when there is one, draws the draft too: in tenths of a second, as the render would make it.)
+    fits = kind == "draft" and _DRAW.get("window") is not None and _DRAW["window"].fits(w, h)
+    if (kind in ("motion", "quick") or lawn or fits) and not req.get("lines") and is_plain(scene, _STATE.get("style")):
+        fit_vignette(scene)
+        window = _DRAW.get("window")
+        if window is not None and window.ask(scene, req, w, h, {"motion": 1, "quick": 4}.get(kind, 2 * int(req.get("samples", 16)))):
+            return scene, figures                      # (it says «done» itself, when the picture is drawn)
+        drawn = draw_picture(scene, req["output"], w, h, None if kind == "motion" else max(1, int(req.get("samples", 16))) if lawn
+                             else DRAW_SAMPLES if fine else 2, raw=req.get("raw"))
+        if drawn:
+            say("done", drawn)
+            return scene, figures
+    if fine and kind == "draft":
+        core["set_samples"](scene, 2 * int(req.get("samples", 16)))
+    say("rendering", w, "x", h)
+    held = capture_light(scene, req["output"], req.get("psd_parts") or ("light",)) if req.get("final") and req.get("psd_layers") else None
+    render_styled(scene, _STATE.get("style"), req["output"], req.get("lines"))
+    if req.get("final"):
+        say_effects_lost()
+    want_depth = bool(req.get("depth")) and not is_xray(_STATE.get("style"))        # (in the X-ray everything is glass: no depth to retouch)
+    if req.get("final") and (want_depth or req.get("keep_materials") or req.get("keep_light")):
+        save_depth(scene, req["output"], want_depth, bool(req.get("keep_materials")), bool(req.get("keep_light")), held)
+    if req.get("final") and req.get("psd_layers"):
+        save_layers(scene, req["output"], req.get("layer_names"), held, req.get("psd_parts"))
+    if req.get("final"):
+        as_draft(scene)
+    say("done", req["output"])
+    return scene, figures
+
+
+class LiveWindow:
+    """The live view drawn by Blender's own 3D view, in a window nobody sees (Blender started without ``-b``).
+
+    A picture asked of Blender (:func:`draw_picture`) counts as a render: EEVEE makes all its shadows again for every sample and
+    waits for the graphics card. The 3D view of a window makes only those that changed, once for each picture: on a lawn, some
+    ten times faster. Each picture is read from the window as soon as it is drawn and handed over as raw pixels (:func:`write_raw`),
+    so it is shown in Render Studio's window, with its tools. The requests are :func:`serve`'s; a thread reads them, because Blender's
+    own loop must run for the window to be drawn."""
+
+    EDGE = 4                             # what the window has over the picture on each side: Blender draws a line along its edges
+    WAIT = 3.0                           # seconds without a picture: the window does not work here, the old way is used
+    STEADY, STEADY_WAIT = 4, 20.0        # the first picture of a scene: once this many in a row are alike (its shaders are ready)
+
+    def __init__(self, job):
+        import queue
+        self.job, self.lines, self.state = job, queue.Queue(), None
+        self.dressed = self.fresh = False
+        self.asked = None                # the picture being made: request, size, samples to go, when it was asked
+        self.nudges, self.idle, self.last = 0, 0.0, None
+        self.hide()
+
+    # -- the window ------------------------------------------------------------------------------------------
+    @staticmethod
+    def places():
+        """(window, its biggest area, the part of it that shows the scene)."""
+        win = bpy.context.window_manager.windows[0]
+        area = max(win.screen.areas, key=lambda a: a.width * a.height)
+        return win, area, next((r for r in area.regions if r.type == "WINDOW"), None)
+
+    @staticmethod
+    def handles():
+        """Windows' handles of this Blender's windows ([] elsewhere)."""
+        if sys.platform != "win32":
+            return []
+        import ctypes
+        from ctypes import wintypes
+        user, found = ctypes.windll.user32, []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            pid, name = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+            user.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+            user.GetClassNameW(wintypes.HWND(hwnd), name, 64)
+            if pid.value == os.getpid() and name.value.startswith("GHOST"):
+                found.append(hwnd)
+            return True
+
+        user.EnumWindows(each, 0)
+        return found
+
+    def hide(self):
+        import ctypes
+        for hwnd in self.handles():
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 0)
+
+    def resize(self, w, h):
+        """Makes the window's inside ``w`` × ``h``. (It stays hidden, is not raised and does not take the keyboard.)"""
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.windll.user32
+        for hwnd in self.handles()[:1]:
+            hwnd, outer, inner = ctypes.c_void_p(hwnd), wintypes.RECT(), wintypes.RECT()
+            user.GetWindowRect(hwnd, ctypes.byref(outer))
+            user.GetClientRect(hwnd, ctypes.byref(inner))
+            user.SetWindowPos(hwnd, None, 0, 0, w + (outer.right - outer.left) - inner.right, h + (outer.bottom - outer.top) - inner.bottom,
+                              0x0002 | 0x0004 | 0x0010 | 0x0400)       # not moved, raised, activated, nor held to the screen's size
+
+    def fits(self, w, h):
+        """The window can be that big (a picture bigger than the screen is made the old way)."""
+        if _DRAW.get("no window") or sys.platform != "win32":
+            return False
+        import ctypes
+        size = ctypes.windll.user32.GetSystemMetrics
+        return w + 2 * self.EDGE + 20 <= size(78) and h + 2 * self.EDGE + 60 <= size(79)       # (all the screens together)
+
+    @staticmethod
+    def blank_scene():
+        """An empty scene with the factory settings in the window, whatever the last one left."""
+        win = bpy.context.window_manager.windows[0]
+        blank = _DRAW.get("blank")
+        if blank is None:
+            blank = _DRAW["blank"] = win.scene
+            blank.name = "Render Studio blank"
+        for coll in (bpy.data.objects, bpy.data.collections, bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.lights,
+                     bpy.data.lightprobes, bpy.data.cameras, bpy.data.worlds, bpy.data.node_groups, bpy.data.curves, bpy.data.textures,
+                     bpy.data.actions):
+            for item in list(coll):
+                try:
+                    coll.remove(item)
+                except Exception:  # noqa: BLE001 - what cannot go stays
+                    pass
+        scene = blank.copy()
+        scene.name = "Scene"
+        win.scene = scene
+        for old in list(bpy.data.scenes):
+            if old not in (scene, blank):
+                bpy.data.scenes.remove(old)
+
+    # -- the 3D view -----------------------------------------------------------------------------------------
+    def undress(self):
+        """The 3D view lets go of the scene (it is about to change, or to be rendered for good)."""
+        if self.dressed:
+            self.places()[1].spaces.active.shading.type = "SOLID"
+        self.dressed = False
+
+    def dress(self, scene):
+        _win, area, _region = self.places()
+        space = area.spaces.active
+        for ob in scene.objects:                       # (the 3D view has its own idea of what is hidden)
+            if ob.hide_viewport != ob.hide_render:
+                ob.hide_viewport = ob.hide_render
+        space.overlay.show_overlays = space.show_gizmo = False
+        for panel in ("header", "tool_header", "toolbar", "ui", "hud", "asset_shelf"):
+            try:
+                setattr(space, "show_region_" + panel, False)
+            except (AttributeError, TypeError):
+                pass
+        space.shading.use_compositor = "ALWAYS"
+        space.shading.type = "RENDERED"
+        space.region_3d.view_perspective = "CAMERA"
+        space.region_3d.view_camera_offset = (0.0, 0.0)
+        self.dressed = self.fresh = True
+
+    def ask(self, scene, req, w, h, samples):
+        """Starts the picture of the scene's camera; :meth:`captured` ends it. False: it cannot be made here."""
+        if not req.get("raw") or not self.fits(w, h):
+            return False
+        try:
+            if not self.dressed:
+                self.dress(scene)
+            _win, area, region = self.places()
+            rw, rh = w + 2 * self.EDGE, h + 2 * self.EDGE
+            if (region.width, region.height) != (rw, rh):
+                self.resize(rw, rh)
+            cam = scene.camera.data
+            across = cam.sensor_fit == "HORIZONTAL" or (cam.sensor_fit == "AUTO" and w >= h)
+            share = w / rw if across else h / rh       # the camera's frame is the picture, inside the window's edge
+            area.spaces.active.region_3d.view_camera_zoom = 50.0 * (2.0 * math.sqrt(share) - math.sqrt(2.0))
+            scene.eevee.taa_samples = max(16, samples)
+        except Exception as exc:  # noqa: BLE001 - the old way makes it
+            self.give_up(type(exc).__name__, exc)
+            return False
+        self.asked = {"req": req, "size": (w, h), "left": samples, "since": time.perf_counter(), "alike": 0}
+        self.poke()
+        return True
+
+    def poke(self):
+        """The view is drawn again. The window's «pointer» is put on it: what is drawn over the part with the pointer is where a
+        script can read the finished window. It is the event alone: the person's own pointer does not move."""
+        win, area, _region = self.places()
+        self.nudges ^= 1
+        win.event_simulate(type="MOUSEMOVE", value="NOTHING", x=area.x + area.width // 2 + self.nudges, y=area.y + area.height // 2)
+        area.tag_redraw()
+
+    def captured(self, *_args):
+        """Blender has drawn its window: the picture is read from it, if it is the one that was asked."""
+        asked = self.asked
+        if asked is None:
+            return
+        try:
+            import gpu
+            import numpy as np
+            region, (w, h), e = bpy.context.region, asked["size"], self.EDGE
+            if (region.width, region.height) != (w + 2 * e, h + 2 * e):
+                return                                 # (not resized yet)
+            asked["left"] -= 1
+            if asked["left"] > 0 and not self.fresh:
+                return
+            pixels = gpu.state.active_framebuffer_get().read_color(region.x + e, region.y + e, w, h, 4, 0, "UBYTE")
+            pixels.dimensions = w * h * 4
+            if self.fresh and time.perf_counter() - asked["since"] < self.STEADY_WAIT:
+                now = np.frombuffer(pixels, dtype=np.uint8)[::7].astype(np.int16)
+                same = self.last is not None and self.last.shape == now.shape and float(np.abs(now - self.last).mean()) < 1.0
+                self.last, asked["alike"] = now, asked["alike"] + 1 if same else 0
+                if asked["alike"] < self.STEADY:
+                    return
+            self.fresh, self.last = False, None
+            if not write_raw(asked["req"]["raw"], pixels, w, h):
+                return self.give_up("the picture cannot be written")
+            self.asked = None
+            say("done", asked["req"]["raw"])
+        except Exception as exc:  # noqa: BLE001 - the old way makes it
+            self.give_up(type(exc).__name__, exc)
+
+    def give_up(self, *why):
+        say("the hidden window does not draw", *why)
+        _DRAW["no window"] = True
+
+    # -- the requests ----------------------------------------------------------------------------------------
+    def start(self):
+        import threading
+
+        def read():
+            for line in sys.stdin:
+                self.lines.put(line)
+            self.lines.put(None)                       # (the program is gone)
+
+        threading.Thread(target=read, daemon=True).start()
+        bpy.app.timers.register(self.step, first_interval=0.1, persistent=True)
+
+    def step(self):
+        try:
+            return self._step()
+        except Exception:  # noqa: BLE001 - as without a window: this Blender ends and the program starts another
+            import traceback
+            traceback.print_exc()
+            sys.stdout.flush()
+            os._exit(1)
+
+    def _step(self):
+        win, area, region = self.places()
+        if self.state is None:
+            self.hide()
+            area.type = "VIEW_3D"
+            region = self.places()[2]
+            with bpy.context.temp_override(window=win, screen=win.screen, area=area, region=region):
+                bpy.ops.screen.screen_full_area(use_hide_panels=True)
+            self.blank_scene()
+            self.state = ()
+            return 0.1                                 # (the window settles before it is used)
+        with bpy.context.temp_override(window=win, screen=win.screen, area=area, region=region):
+            if self.state == ():
+                self.state = build(self.job)
+                bpy.types.WindowManager.draw_cursor_add(self.captured, (), "VIEW_3D", "WINDOW")
+                _DRAW["window"], _DRAW["gpu"] = self, True
+                say("ready")
+                return 0.001
+            if self.asked is not None:
+                asked = self.asked
+                if not _DRAW.get("no window"):
+                    if time.perf_counter() - asked["since"] < (self.STEADY_WAIT if self.fresh else 0.0) + self.WAIT:
+                        self.poke()
+                        return 0.001
+                    self.give_up("no picture in time")
+                self.asked = None                      # the request, again, the old way
+                self.undress()
+                self.state = answer(*self.state, json.dumps(asked["req"]))
+                return 0.001
+            if self.lines.empty():
+                self.idle += 1
+                return 0.001 if self.idle < 1000 else 0.015      # (at rest it does not keep the processor awake)
+            self.idle = 0
+            line = self.lines.get()
+            self.state = answer(*self.state, line) if line is not None else None
+        if self.state is None:
+            sys.stdout.flush()
+            bpy.ops.wm.quit_blender()
+            return None
+        return 0.001
 
 
 # ---- styles: outlines, white, model, light (lux), sketch, watercolour ----------------------------------------------------------------------
@@ -7806,6 +8074,9 @@ def main():
                     bpy.ops.wm.quit_blender()
             return None
         bpy.app.timers.register(build_open, first_interval=1.0, persistent=True)
+        return
+    if job.get("serve") and not bpy.app.background:
+        LiveWindow(job).start()
         return
     scene, figures = build(job)
     if job.get("expert"):
