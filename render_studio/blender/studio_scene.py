@@ -4255,6 +4255,9 @@ ROOM_CELL, ROOM_PATCHES, ROOM_AROUND, ROOM_REACH, ROOM_MOST = 0.3, 10.0, 6.0, 12
 #: The measure follows the light for some two bounces and in a room the later ones still add up: how much more there is
 #: (measured against Cycles). The rays over the picture then look only this near (m), for the corners: the rest is in the grid.
 ROOM_GAIN, ROOM_RAYS = 1.4, 1.0
+#: The directions each point looks in (with Blender's usual 1024 to 2048 the walls come out stained), and how far from the walls
+#: the points move, in cells.
+ROOM_LOOKS, ROOM_CLEAR, ROOM_ESCAPE = 3072, 0.3, 0.5
 #: The part of what is above the camera that has to be covered, and how near (m), to be inside.
 ROOM_COVERED, ROOM_CEILING = 0.8, 15.0
 ROOM_NAME = "Render Studio light of the room"
@@ -4554,7 +4557,10 @@ def _measure_room(scene, lo, hi):
     patches = _patches_in(scene, lo - margin, hi + margin)
     while patches > BOUNCE_PATCHES:
         probe = _light_grid(scene, ROOM_NAME, lo, hi, grid, patches, ROOM_AROUND)
-        probe.data.intensity = ROOM_GAIN
+        for attr, value in (("intensity", ROOM_GAIN), ("bake_samples", ROOM_LOOKS), ("surface_bias", ROOM_CLEAR), ("escape_bias", ROOM_ESCAPE),
+                            ("grid_bake_samples", ROOM_LOOKS), ("grid_surface_bias", ROOM_CLEAR), ("grid_escape_bias", ROOM_ESCAPE)):
+            if hasattr(probe.data, attr):
+                setattr(probe.data, attr, value)
         bpy.context.view_layer.update()
         bpy.context.view_layer.objects.active = probe
         try:
