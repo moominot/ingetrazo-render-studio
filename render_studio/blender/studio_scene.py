@@ -4248,6 +4248,16 @@ BOUNCE_REACH = 120.0
 #: The patches of surface that send the light on, along a metre. Blender counts them along half a side of the grid.
 BOUNCE_PATCHES = 2.0
 BOUNCE_NAME = "Render Studio bounced light"
+#: Inside a building, a second and finer grid over the room of the camera, as Blender's users nest a small volume in the big one:
+#: metres between its points, patches along a metre, metres of model around it that are measured, the farthest it reaches from
+#: the camera, and the most patches in all (each takes some 200 bytes of the graphics card, and time).
+ROOM_CELL, ROOM_PATCHES, ROOM_AROUND, ROOM_REACH, ROOM_MOST = 0.3, 10.0, 6.0, 12.0, 600_000
+#: The measure follows the light for some two bounces and in a room the later ones still add up: how much more there is
+#: (measured against Cycles). The rays over the picture then look only this near (m), for the corners: the rest is in the grid.
+ROOM_GAIN, ROOM_RAYS = 1.4, 1.0
+#: The part of what is above the camera that has to be covered, and how near (m), to be inside.
+ROOM_COVERED, ROOM_CEILING = 0.8, 15.0
+ROOM_NAME = "Render Studio light of the room"
 #: The floors nobody sees, only their shadows.
 FILMS = ("IngeTrazo shadow floor", "IngeTrazo ground flat floor")
 #: How much of the water's colour the light that bounces off it keeps (its colour is the depth's, not a paint's).
@@ -4276,19 +4286,105 @@ def _bounce_box(scene):
     return lo, hi
 
 
+def _another_room(scene, eye):
+    """The camera moved into a room, out of it, or far enough within for the walls it sees to be others."""
+    was = _STATE.get("bounce_room")
+    if was is not None:
+        from_, lo, hi = was
+        if (eye - from_).length < 3.0 and all(lo[i] + ROOM_CELL < eye[i] < hi[i] - ROOM_CELL for i in range(3)):
+            return False
+    try:
+        return was is not None or _room_box(scene) is not None
+    except Exception:                                  # never lose the render over it
+        return False
+
+
 def refresh_bounced_light(scene):
     """For a final picture made from the live scene, or its draft: the light is measured again if the materials changed since (other colours
     bounce), or if the grid covers only part of the model and the camera is far from where it was."""
     if bpy.data.objects.get(BOUNCE_NAME) is None:
         return
-    was = _STATE.get("bounce_from")
-    if _STATE.get("bounce_old") or (was is not None and (scene.camera.matrix_world.translation - was).length > BOUNCE_REACH / 6):
+    was, eye = _STATE.get("bounce_from"), scene.camera.matrix_world.translation
+    if _STATE.get("bounce_old") or (was is not None and (eye - was).length > BOUNCE_REACH / 6) or _another_room(scene, eye):
         bounced_light(scene, {})
 
 
-def _bounce_grid(size):
+def _around(n):
+    """``n`` directions spread evenly over a sphere."""
+    for i in range(n):
+        z = 1.0 - (2.0 * i + 1.0) / n
+        flat, turn = math.sqrt(1.0 - z * z), i * math.pi * (3.0 - math.sqrt(5.0))
+        yield Vector((flat * math.cos(turn), flat * math.sin(turn), z))
+
+
+def _room_box(scene):
+    """The corners of the room the camera is in (its walls and what the camera sees of it), or None when it is outdoors."""
+    camera = scene.camera
+    if camera is None or camera.data.type == "ORTHO":
+        return None
+    graph, eye = bpy.context.evaluated_depsgraph_get(), camera.matrix_world.translation.copy()
+    points, above, covered = [], 0, 0
+
+    def look(way):
+        hit, at, _normal, _face, ob, _matrix = scene.ray_cast(graph, eye, way, distance=ROOM_CEILING)
+        return at.copy() if hit and not ob.name.startswith(("IngeTrazo ground", "IngeTrazo shadow floor")) else None
+
+    for way in _around(1500):
+        at = look(way)
+        if way.z > 0.2:                                # (what is lower may be a hedge or the house opposite)
+            above += 1
+            covered += at is not None
+        if at is not None:
+            points.append(at)
+    if not above or covered < ROOM_COVERED * above:
+        return None
+    seen = []
+    frame = [camera.matrix_world.to_3x3() @ corner for corner in camera.data.view_frame(scene=scene)]
+    for i in range(20):
+        for j in range(20):
+            u, v = (i + 0.5) / 20, (j + 0.5) / 20
+            at = look((frame[0].lerp(frame[3], u)).lerp(frame[1].lerp(frame[2], u), v).normalized())
+            if at is not None:
+                seen.append(at)
+    lo, hi = Vector((1e18,) * 3), Vector((-1e18,) * 3)
+    for group in (points, seen):                       # but for the few that went through a door or a window
+        for i in range(3):
+            along = sorted(p[i] for p in group)
+            if along:
+                cut = len(along) // 50
+                lo[i], hi[i] = min(lo[i], along[cut]), max(hi[i], along[-1 - cut])
+    for i in range(3):                                 # a point of the grid within the walls, or beyond them
+        lo[i], hi[i] = max(lo[i], eye[i] - ROOM_REACH) - ROOM_CELL, min(hi[i], eye[i] + ROOM_REACH) + ROOM_CELL
+    return lo, hi
+
+
+def _patches_in(scene, lo, hi):
+    """The most patches of surface along a metre that :data:`ROOM_MOST` allows between two corners."""
+    import numpy as np
+    area = 0.0
+    for ob in scene.objects:
+        if ob.type != "MESH" or ob.hide_render or not ob.data.polygons:
+            continue
+        box = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        size, inside = 1.0, 1.0
+        for i in range(3):
+            a, b = min(p[i] for p in box), max(p[i] for p in box)
+            if a > hi[i] or b < lo[i]:
+                inside = 0.0
+                break
+            if b - a > 1e-6:
+                size, inside = size * (b - a), inside * (min(b, hi[i]) - max(a, lo[i]))
+        if inside <= 0.0:
+            continue
+        sizes = np.empty(len(ob.data.polygons), np.float32)
+        ob.data.polygons.foreach_get("area", sizes)
+        big = sorted(ob.matrix_world.to_scale(), key=abs)
+        area += float(sizes.sum()) * abs(big[1] * big[2]) * min(1.0, inside / size)
+    return min(ROOM_PATCHES, math.sqrt(ROOM_MOST / max(area, 1.0)))
+
+
+def _bounce_grid(size, cell=BOUNCE_CELL):
     """The points of the grid along each side of a box of ``size``."""
-    cell = BOUNCE_CELL
     while True:
         n = [max(3, min(BOUNCE_SIDE, int(round(v / cell)))) for v in size]
         if n[0] * n[1] * n[2] <= BOUNCE_POINTS:
@@ -4317,6 +4413,52 @@ def _pale_water(scene):
             kept.append((slot, mat, pale))
             slot.material = pale
     return kept
+
+
+def _open_windows(scene):
+    """The panes of clear glass taken away while the light of a room is measured: a pane stops the light of the sky there,
+    however clear it is. Returns what to call to put them back."""
+    slots, objects, group = [], [], None
+    marker = bpy.data.materials.new("Render Studio open window")
+
+    def back():
+        for ob, mod in objects:
+            ob.modifiers.remove(mod)
+        for slot, mat in slots:
+            slot.material = mat
+        if group is not None:
+            bpy.data.node_groups.remove(group)
+        bpy.data.materials.remove(marker)
+
+    try:
+        for ob in scene.objects:
+            if ob.type != "MESH" or ob.hide_render:
+                continue
+            for slot in ob.material_slots:
+                mat = slot.material
+                if mat is not None and mat != marker and float(mat.get("studio_glass_alpha", 1.0)) <= 0.5:
+                    slots.append((slot, mat))
+                    slot.material = marker
+            if any(slot.material == marker for slot in ob.material_slots):      # (its mesh may be another's, already marked)
+                if group is None:
+                    group = bpy.data.node_groups.new("Render Studio open windows", "GeometryNodeTree")
+                    group.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+                    group.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+                    nodes, links = group.nodes, group.links
+                    start, end = nodes.new("NodeGroupInput"), nodes.new("NodeGroupOutput")
+                    which, gone = nodes.new("GeometryNodeMaterialSelection"), nodes.new("GeometryNodeDeleteGeometry")
+                    which.inputs["Material"].default_value = marker
+                    gone.domain = "FACE"
+                    links.new(start.outputs[0], gone.inputs["Geometry"])
+                    links.new(which.outputs[0], gone.inputs["Selection"])
+                    links.new(gone.outputs[0], end.inputs[0])
+                mod = ob.modifiers.new("Render Studio open windows", "NODES")
+                mod.node_group = group
+                objects.append((ob, mod))
+    except Exception:
+        back()
+        raise
+    return back
 
 
 #: What the invisible floor sends back of the light it gets: as Cycles' shadow catcher, which is a surface with no material.
@@ -4374,6 +4516,60 @@ def _lit_floor(scene):
     return away
 
 
+def _drop_probe(probe):
+    if probe is not None:
+        data = probe.data
+        bpy.data.objects.remove(probe, do_unlink=True)
+        bpy.data.lightprobes.remove(data)
+
+
+def _light_grid(scene, name, lo, hi, grid, patches, around=None):
+    """A light probe volume between two corners, still to be measured. ``patches``: along a metre; ``around``: how far beyond it
+    the model counts (m; None: Blender's own 20)."""
+    data = bpy.data.lightprobes.new(name, "VOLUME")
+    probe = bpy.data.objects.new(name, data)
+    scene.collection.objects.link(probe)
+    probe.location, probe.scale = (lo + hi) / 2, (hi - lo) / 2
+    patches = max(1, int(round(patches * max(probe.scale))))
+    for attr, value in (("resolution_x", grid[0]), ("resolution_y", grid[1]), ("resolution_z", grid[2]),
+                        ("grid_resolution_x", grid[0]), ("grid_resolution_y", grid[1]), ("grid_resolution_z", grid[2]),
+                        ("bake_samples", 1024), ("grid_bake_samples", 1024),
+                        ("surfel_density", patches), ("grid_surfel_density", patches),
+                        # (the biases keep the points under a floor or inside a wall from darkening it)
+                        ("normal_bias", 1.0), ("grid_normal_bias", 1.0), ("view_bias", 1.0), ("grid_view_bias", 1.0),
+                        ("capture_world", True), ("grid_capture_world", True),
+                        ("capture_indirect", True), ("grid_capture_indirect", True),       # («grid_…» before Blender 5)
+                        ("capture_distance", around), ("grid_capture_distance", around)):
+        if value is not None and hasattr(data, attr):
+            setattr(data, attr, value)
+    return probe
+
+
+def _measure_room(scene, lo, hi):
+    """The light of the room between two corners, in its own grid. When the graphics card has no room for so many patches, with
+    fewer. Without it the room has the light of the grid over the model."""
+    t0 = time.perf_counter()
+    grid = _bounce_grid(hi - lo, ROOM_CELL)
+    margin = Vector((ROOM_AROUND,) * 3)
+    patches = _patches_in(scene, lo - margin, hi + margin)
+    while patches > BOUNCE_PATCHES:
+        probe = _light_grid(scene, ROOM_NAME, lo, hi, grid, patches, ROOM_AROUND)
+        probe.data.intensity = ROOM_GAIN
+        bpy.context.view_layer.update()
+        bpy.context.view_layer.objects.active = probe
+        try:
+            bpy.ops.object.lightprobe_cache_bake(subset="ACTIVE")
+        except RuntimeError as exc:
+            say("light of the room failed with", round(patches, 1), "patches a metre:", str(exc).strip())
+            _drop_probe(probe)
+            patches /= 1.6
+            continue
+        say("light of the room", "x".join(map(str, grid)), "points,", round(patches, 1), "patches a metre,",
+            f"{time.perf_counter() - t0:.2f} s")
+        return True
+    return False
+
+
 def bounced_light(scene, st):
     """Measures the light that bounces around the model (EEVEE only; see above). Called again when the model or the lights
     change. Never stops a render: without it the picture is as EEVEE alone makes it."""
@@ -4381,11 +4577,8 @@ def bounced_light(scene, st):
     if scene.render.engine == "CYCLES" or is_xray(st.get("style")):
         return False
     t0 = time.perf_counter()
-    old = bpy.data.objects.get(BOUNCE_NAME)
-    if old is not None:
-        data = old.data
-        bpy.data.objects.remove(old, do_unlink=True)
-        bpy.data.lightprobes.remove(data)
+    for name in (BOUNCE_NAME, ROOM_NAME):
+        _drop_probe(bpy.data.objects.get(name))
     box = _bounce_box(scene)
     if box is None:
         return False
@@ -4395,25 +4588,17 @@ def bounced_light(scene, st):
     except Exception as exc:                           # never lose the render over it
         say("lit floor failed", exc)
         away = lambda: None                            # noqa: E731
-    data = bpy.data.lightprobes.new(BOUNCE_NAME, "VOLUME")
-    probe = bpy.data.objects.new(BOUNCE_NAME, data)
-    scene.collection.objects.link(probe)
-    probe.location, probe.scale = (lo + hi) / 2, (hi - lo) / 2
+    try:
+        room = _room_box(scene)
+    except Exception as exc:                           # never lose the render over it
+        say("room not found", exc)
+        room = None
+    _STATE["bounce_room"] = (scene.camera.matrix_world.translation.copy(), *room) if room else None
     grid = _bounce_grid(hi - lo)
-    patches = max(1, int(round(BOUNCE_PATCHES * max(probe.scale))))
-    for attr, value in (("resolution_x", grid[0]), ("resolution_y", grid[1]), ("resolution_z", grid[2]),
-                        ("grid_resolution_x", grid[0]), ("grid_resolution_y", grid[1]), ("grid_resolution_z", grid[2]),
-                        ("bake_samples", 1024), ("grid_bake_samples", 1024),
-                        ("surfel_density", patches), ("grid_surfel_density", patches),
-                        # (the biases keep the points under a floor or inside a wall from darkening it)
-                        ("normal_bias", 1.0), ("grid_normal_bias", 1.0), ("view_bias", 1.0), ("grid_view_bias", 1.0),
-                        ("capture_world", True), ("grid_capture_world", True),
-                        ("capture_indirect", True), ("grid_capture_indirect", True)):      # («grid_…» before Blender 5)
-        if hasattr(data, attr):
-            setattr(data, attr, value)
+    probe = _light_grid(scene, BOUNCE_NAME, lo, hi, grid, BOUNCE_PATCHES)
     if hasattr(scene.eevee, "gi_irradiance_pool_size"):
         scene.eevee.gi_irradiance_pool_size = "256"
-    resting, water, walking = [], [], []
+    resting, water, walking, panes = [], [], [], lambda: None
     films = [ob for ob in scene.objects if ob.name.startswith(FILMS) and not ob.hide_render]
     try:
         for ob in films:                               # nor the floors that only show shadows
@@ -4432,9 +4617,16 @@ def bounced_light(scene, st):
         layer.update()                                 # (or it still lists, empty, the lights just taken away)
         layer.objects.active = probe
         bpy.ops.object.lightprobe_cache_bake(subset="ACTIVE")
+        inside = False
+        if room is not None:
+            panes = _open_windows(scene)
+            layer.update()
+            inside = _measure_room(scene, *room)
+        if hasattr(scene.eevee, "fast_gi_distance"):
+            scene.eevee.fast_gi_distance = ROOM_RAYS if inside else 0.0
     except Exception as exc:                           # never lose the render over it
         say("bounced light failed", exc)
-        bpy.data.objects.remove(probe, do_unlink=True)
+        _drop_probe(probe)
         return False
     finally:
         for ob in films:
@@ -4443,6 +4635,7 @@ def bounced_light(scene, st):
         for slot, mat, pale in water:
             slot.material = mat
             bpy.data.materials.remove(pale)
+        panes()
         for mod, seen, rendered in resting:
             mod.show_viewport, mod.show_render = seen, rendered
         for ob, seen, rendered in walking:
