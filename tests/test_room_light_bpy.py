@@ -1,7 +1,9 @@
 """The light of a room with EEVEE (studio_scene.bounced_light) in a REAL Blender: with the camera inside, a finer grid measures the
 room, the window's pane does not stop the sky's light and everything the measure moved is put back; outdoors there is no such grid.
+With «cycles», apart (Blender without a graphics card can crash when it measures the light in many scenes one after another): the sun
+goes through the pane.
 
-Run:  python tests/test_room_light_bpy.py <IngeTrazo source> <out dir>
+Run:  python tests/test_room_light_bpy.py <IngeTrazo source> <out dir> [cycles]
 (a Python with ``bpy``; EEVEE needs a display)
 """
 import os, sys
@@ -15,6 +17,7 @@ from sky_scene_helper import load_studio                                      # 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 ns = load_studio(REPO, os.path.join(CORE, "resources", "blender", "render_scene.py"), OUT)
+ns["ROOM_LOOKS"] = 256                                                         # (enough here; more run out of memory without a graphics card)
 fails = []
 #: x0, y0, z0, x1, y1, z1: a room of 4 x 4 x 2.6 m with a window of 2 x 1.4 m to the south.
 WALLS = [(-.2, -.2, -.2, 4.2, 4.2, 0), (-.2, -.2, 2.6, 4.2, 4.2, 2.8), (-.2, 4, 0, 4.2, 4.2, 2.6), (-.2, 0, 0, 0, 4, 2.6), (4, 0, 0, 4.2, 4, 2.6),
@@ -51,10 +54,10 @@ def model(pane):
     return path
 
 
-def scene_of(eye, target, pane=True):
+def scene_of(eye, target, pane=True, engine="eevee", sun=(0.2, 0.8, 0.5)):
     job = dict(ambience="day", camera=dict(eye=eye, target=target, up=[0, 0, 1], far=1000.0, near=0.05, fov_deg=60.0, half_height=2.0, perspective=True),
-               engine="eevee", exposure=0.0, glb=model(pane), ground=dict(color=[.4, .4, .4], size=4000.0, z=-0.2), width=96, height=60, lights=[],
-               output=os.path.join(OUT, "room.png"), panorama=None, samples=8, sun=[0.2, 0.8, 0.5], sun_strength=4.0,
+               engine=engine, exposure=0.0, glb=model(pane), ground=dict(color=[.4, .4, .4], size=4000.0, z=-0.2), width=96, height=60, lights=[],
+               output=os.path.join(OUT, "room.png"), panorama=None, samples=8, sun=list(sun), sun_strength=4.0,
                studio=dict(auto_exposure=False, clouds=0.0, lights=[], style={}, materials={"Pane": {"type": "glass"}}))
     return ns["build"](job)[0]
 
@@ -71,6 +74,15 @@ def level(scene):
 
 
 INSIDE = ([0.6, 0.6, 1.5], [3.5, 3.8, 1.2])
+if len(sys.argv) > 3:
+    # Cycles: the sun that comes in by the window (from the south) lights the floor with the pane as without it.
+    SUNNY = dict(engine="cycles", sun=(0.0, -0.6, 0.8))
+    through, clear = level(scene_of([2.0, 1.0, 2.4], [2.0, 1.01, 0.0], **SUNNY)), level(scene_of([2.0, 1.0, 2.4], [2.0, 1.01, 0.0], pane=False, **SUNNY))
+    ok(0.6 < through / clear < 1.2, f"Cycles: the sun goes through the pane ({through:.4f}, {clear:.4f})")
+    os._exit(1 if fails else 0)
+scene = scene_of([9.0, -9.0, 2.0], [2.0, 2.0, 1.2])
+ok(ns["ROOM_NAME"] not in [o.name for o in scene.objects] and scene.eevee.fast_gi_distance == 0.0, "outdoors: the model's grid alone")
+
 scene = scene_of(*INSIDE)
 names = [o.name for o in scene.objects if o.type == "LIGHT_PROBE"]
 ok(ns["ROOM_NAME"] in names and ns["BOUNCE_NAME"] in names, f"inside: a grid for the room in the model's ({names})")
@@ -88,7 +100,5 @@ ok(with_pane > 3 * max(unlit, 1e-6), f"the grid lights the room ({unlit:.4f} wit
 open_window = level(scene_of(*INSIDE, pane=False))
 ok(0.8 < with_pane / open_window < 1.25, f"as light with the pane as without ({with_pane:.4f}, {open_window:.4f})")
 
-scene = scene_of([9.0, -9.0, 2.0], [2.0, 2.0, 1.2])
-ok(ns["ROOM_NAME"] not in [o.name for o in scene.objects] and scene.eevee.fast_gi_distance == 0.0, "outdoors: the model's grid alone")
 print(f"{len(fails)} failure(s)", flush=True)
 os._exit(1 if fails else 0)

@@ -4255,9 +4255,8 @@ ROOM_CELL, ROOM_PATCHES, ROOM_AROUND, ROOM_REACH, ROOM_MOST = 0.3, 10.0, 6.0, 12
 #: The measure follows the light for some two bounces and in a room the later ones still add up: how much more there is
 #: (measured against Cycles). The rays over the picture then look only this near (m), for the corners: the rest is in the grid.
 ROOM_GAIN, ROOM_RAYS = 1.4, 1.0
-#: The directions each point looks in (with Blender's usual 1024 to 2048 the walls come out stained), and how far from the walls
-#: the points move, in cells.
-ROOM_LOOKS, ROOM_CLEAR, ROOM_ESCAPE = 3072, 0.3, 0.5
+#: The directions each point looks in (with Blender's usual 1024 the walls come out stained).
+ROOM_LOOKS = 3072
 #: The part of what is above the camera that has to be covered, and how near (m), to be inside.
 ROOM_COVERED, ROOM_CEILING = 0.8, 15.0
 ROOM_NAME = "Render Studio light of the room"
@@ -4557,8 +4556,7 @@ def _measure_room(scene, lo, hi):
     patches = _patches_in(scene, lo - margin, hi + margin)
     while patches > BOUNCE_PATCHES:
         probe = _light_grid(scene, ROOM_NAME, lo, hi, grid, patches, ROOM_AROUND)
-        for attr, value in (("intensity", ROOM_GAIN), ("bake_samples", ROOM_LOOKS), ("surface_bias", ROOM_CLEAR), ("escape_bias", ROOM_ESCAPE),
-                            ("grid_bake_samples", ROOM_LOOKS), ("grid_surface_bias", ROOM_CLEAR), ("grid_escape_bias", ROOM_ESCAPE)):
+        for attr, value in (("intensity", ROOM_GAIN), ("bake_samples", ROOM_LOOKS), ("grid_bake_samples", ROOM_LOOKS)):
             if hasattr(probe.data, attr):
                 setattr(probe.data, attr, value)
         bpy.context.view_layer.update()
@@ -5247,6 +5245,49 @@ def glass_see_through(specs, only=None):
         say("glass", f"{n} materials see-through by alpha")
 
 
+def light_through_glass(specs, engine, only=None):
+    """The sun and the sky's light go straight through the clear glass and take its colour, as architects do in Blender: a glass
+    that refracts kept the sun out of a room in Cycles, and one made see-through by alpha let it in as grains in EEVEE. What is
+    seen through the glass, and in it, stays as it was. A material edited in Blender is left as it is."""
+    n = 0
+    for mat in _live_materials(only):
+        if mat.get("ingetrazo_finish") != "glass" or not mat.node_tree or (_spec_for(mat, specs) or {}).get("blender"):
+            continue
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf = next((x for x in nodes if x.type == "BSDF_PRINCIPLED"), None)
+        out = next((x for x in nodes if x.type == "OUTPUT_MATERIAL" and x.is_active_output), None)
+        surface = next(iter(out.inputs["Surface"].links), None) if out is not None else None
+        if bsdf is None or surface is None:
+            continue
+        trans, alpha = bsdf.inputs.get("Transmission Weight") or bsdf.inputs.get("Transmission"), bsdf.inputs["Alpha"]
+        if alpha.is_linked or trans is None or trans.is_linked:
+            continue                                   # a picture says where it is clear
+        clear = max(float(trans.default_value), 1.0 - float(alpha.default_value))
+        if clear < 0.5 or mat.get("studio_opal"):      # (a frosted or painted glass stops part of the light)
+            continue
+        ray = nodes.new("ShaderNodeLightPath")
+        light, pane, mix = nodes.new("ShaderNodeMath"), nodes.new("ShaderNodeBsdfTransparent"), nodes.new("ShaderNodeMixShader")
+        light.operation = "MAXIMUM"
+        links.new(ray.outputs["Is Shadow Ray"], light.inputs[0])
+        links.new(ray.outputs["Is Diffuse Ray"], light.inputs[1])
+        colour = next(iter(bsdf.inputs["Base Color"].links), None)
+        if colour is not None:
+            links.new(colour.from_socket, pane.inputs["Color"])
+        else:
+            tone = tuple(bsdf.inputs["Base Color"].default_value)
+            if engine != "cycles" and min(tone[:3]) > 0.7:
+                tone = (1.0,) * 4                      # (EEVEE's shadows have no colour: they make grains of what the pane stops)
+            pane.inputs["Color"].default_value = tone
+        mix.label = "Light through the glass"
+        links.new(light.outputs[0], mix.inputs[0])
+        links.new(surface.from_socket, mix.inputs[1])
+        links.new(pane.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], out.inputs["Surface"])
+        n += 1
+    if n:
+        say("glass", f"{n} materials let the light through")
+
+
 def finishes_for(only):
     """IngeTrazo's finishes (its function works on every material) for ``only`` alone: the others
     hold their finish out of sight while it runs."""
@@ -5412,6 +5453,7 @@ def update(job):
     if st.get("albedo_cap", 0.8):
         cap_albedo(float(st.get("albedo_cap", 0.8)), names)
     apply_last_touches(specs, names)
+    light_through_glass(specs, job.get("engine", "eevee"), names)
     _STATE["specs"] = json.loads(json.dumps(specs))
     _STATE["pbr"] = json.loads(json.dumps(st.get("pbr") or {}))
     gm = st.get("ground_material")
@@ -5623,6 +5665,8 @@ def build(job):
         apply_last_touches(specs)
     if st.get("white_model"):
         white_model()
+    else:
+        light_through_glass(specs, job.get("engine", "eevee"))
     figures = core["find_figures"]()
     w, h = int(job["width"]), int(job["height"])
     set_view(scene, job["camera"], w, h)
