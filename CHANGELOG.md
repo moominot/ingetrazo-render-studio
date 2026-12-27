@@ -7,7 +7,8 @@ The newest first. Versions before 0.29.0 are told in the git history and in the 
 - **Interiors with EEVEE:** a room came out far too dark, with stains and with light that leaked through the walls. When the camera is inside, the light
   that bounces is now measured a second time, much finer, for its room alone (as Blender's users do by hand: a small light probe in the big one), with
   the window panes out of the way, which stopped the light of the sky. It is closer to Cycles, not the same. Outdoors nothing changes.
-  The **Interior** look keeps EEVEE when it is the engine chosen, in the preview and in the render; on Automatic it still uses Cycles.
+  The **Interior** look no longer forces Cycles: with the engine on **Automatic** it uses EEVEE, in the preview and in the render (a test room at 1920 × 1080
+  on an RTX 5070 Ti: 4 s, against 10 s in Cycles at medium quality and 21 s at high), and an engine that was chosen stays.
 - **The sky's sun is where the shadows say:** the glow of the generated sky was turned the wrong way round, up to half a turn away from the light that
   casts the shadows; most visible in the golden hour. Every look with a sun has it right now, in the preview, the renders and the videos. Drawings
   with a generated sky will show the glow in another place, the right one, and its soft light comes from there too.

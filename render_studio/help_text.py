@@ -16,7 +16,7 @@ LOOKS = {
     "golden_hour": "A low, warm sun (7° above the horizon): long shadows and more contrast.",
     "overcast": "Soft light through full cloud cover: low contrast, no hard shadows.",
     "interior": "Exposed for the room; the window may burn out, as in a photograph. With the engine on "
-                "<b>Automatic</b> it uses <b>Cycles</b>, the truest light in a room; choose <b>EEVEE</b> for a quicker one.",
+                "<b>Automatic</b> it uses <b>EEVEE</b>, the quicker one; choose <b>Cycles</b> for the truest light.",
     "night": "Dark moonlight, stars and moonlit clouds. The lights of the Lights tab glow (light bloom).",
 }
 
@@ -135,7 +135,7 @@ the lines run past their corners. <b>Watercolour</b>: washes of colour; <i>Wetne
 along them, <i>Paper</i> how rough the paper is.</td></tr>
 <tr><td valign='top'><b>Moon</b></td><td>How bright the moonlight is, 0 to 200 %. A real moon (its phase and place) is not worked out: it is a free
 setting. Shown only at night.</td></tr>
-<tr><td valign='top'><b>Interior</b></td><td>Tick it for a picture of a room: it is metered for the inside (the window may burn out) and, with the engine on Automatic, rendered with Cycles. Day or night follows the sun.</td></tr>
+<tr><td valign='top'><b>Interior</b></td><td>Tick it for a picture of a room: it is metered for the inside (the window may burn out) and, with the engine on Automatic, rendered with EEVEE. Day or night follows the sun.</td></tr>
 <tr><td valign='top'><b>Date, Hour</b></td><td>Two sliders always in view: the date through the year (the label says the season, as the site lives it) and the hour
 through the day (the label says the part of the day: night, dawn, morning, midday, afternoon, dusk); both carry marks (the four seasons; night, dawn, golden hour, midday, golden hour, dusk) the handle clicks onto. The calendar, the exact time, the time zone
 and the place are folded under <i>Place and date</i>.</td></tr>
@@ -317,7 +317,7 @@ work, whatever the <b>Engine</b> and <b>Quality</b> say (those are for Render). 
 samples (with <b>High</b> preview quality, as wide as the window shows it, up to the final picture's width). With
 <b>Preview engine</b> on <b>Automatic</b> it uses <b>Cycles</b> when Blender finds a graphics card (it keeps the scene in
 the card between pictures, so it answers quicker than EEVEE), else <b>EEVEE</b> with its slowest effects off. The
-<b>Interior</b> look uses Cycles unless EEVEE is chosen. The grass is as dense as in the render. The
+<b>Interior</b> look's Automatic is EEVEE. The grass is as dense as in the render. The
 first start takes a few seconds; after that everything happens in the same Blender. Closing the window stops it.
 <br><b>Follow the camera</b>: while you orbit or walk, small rough frames keep coming (three or four a second, as fast as
 Blender renders them); stop, and a <b>quick</b> image comes, then a cleaner <b>draft</b>. Off: the image keeps the camera
@@ -488,7 +488,7 @@ Pick another map there to replace it, or <b>No map</b> to leave it out: every se
 <h4>Tips</h4>
 <ul>
 <li>Try ideas in <b>Draft</b> with EEVEE; render the final picture in <b>High</b>, with Cycles for the truest interiors.</li>
-<li>For an interior, use the <b>Interior</b> look: with the engine on Automatic it uses Cycles; EEVEE is quicker and a little less true.</li>
+<li>For an interior, use the <b>Interior</b> look: with the engine on Automatic it uses EEVEE; Cycles is slower and its light a little truer.</li>
 <li>For a night picture with lamps, make the lamp material <b>Glowing</b>.</li>
 <li>If the picture is too dark or bright, change <b>Exposure</b> in the panel (it re-meters) or in the image window (instant).</li>
 </ul>

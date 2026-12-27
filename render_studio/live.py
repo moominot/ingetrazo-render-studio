@@ -53,7 +53,7 @@ QUICK_SAMPLES = 1
 DRAWN_SCALE = 1.0
 #: The draft that follows it.
 DRAFT_SAMPLES = 8
-#: The Interior look's live view is Cycles, unless EEVEE was chosen: samples
+#: The live view in Cycles: samples
 #: of the moving frames, the quick image and the draft (each denoised).
 CYCLES_SAMPLES = {"motion": 2, "quick": 4, "draft": 32}
 

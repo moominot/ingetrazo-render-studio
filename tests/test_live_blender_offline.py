@@ -147,10 +147,11 @@ wait(lambda: live._ready and not live._busy)
 job = json.load(open(live._work / "job.json"))
 ok(job["engine"] == "eevee" and job["studio"].get("live"), "the live job is the lightened EEVEE draft")
 
-# The Interior look: the live view switches to Cycles (EEVEE can't fill a window-lit room).
+# The Interior look with Cycles chosen: the live view switches to it.
 n = len(images); t4 = time.time()
 panel.preset.setCurrentIndex(panel.preset.findData("interior"))
-ok(panel.live_engine() == "cycles", "the Interior look's live view is Cycles")
+panel.preview_engine.setCurrentIndex(panel.preview_engine.findData("cycles"))
+ok(panel.live_engine() == "cycles", "Cycles chosen: the live view is Cycles")
 ok(wait(lambda: len(images) > n), "…an image comes")
 print(f"   change to Interior (Cycles) → quick image {images[n][0] - t4:.1f} s" if len(images) > n else "")
 job = json.load(open(live._work / "job.json"))
@@ -170,8 +171,9 @@ while time.time() - t_m < 4.0:
     while time.time() < t_end:
         qa.processEvents(); time.sleep(0.003)
 print(f"   Cycles while orbiting for 4 s: {len(images) - n} frames, {(len(images) - n) / 4.0:.1f} per second")
+panel.preview_engine.setCurrentIndex(panel.preview_engine.findData("eevee"))
 panel.preset.setCurrentIndex(panel.preset.findData("clear"))
-ok(panel.live_engine() == "eevee", "another look: back to EEVEE")
+ok(panel.live_engine() == "eevee", "EEVEE chosen: back to EEVEE")
 ok(live.starts == 1, "…all in the same Blender")
 print("   Blender starts:", live.starts)
 print("   restart why:", getattr(live, "restarts_why", None), " ended:", hasattr(live, "ended_tail"))
