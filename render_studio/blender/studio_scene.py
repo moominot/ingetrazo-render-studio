@@ -6485,7 +6485,7 @@ def shadow_mask(scene, path):
     keep_world = scene.world
     keep_comp = compositor_of(scene)
     # (the bounced light measured for EEVEE too: it would fill the shadows)
-    hidden = [ob for ob in bpy.data.objects if (ob.type == "LIGHT" and ob not in suns or ob.name == BOUNCE_NAME) and not ob.hide_render]
+    hidden = [ob for ob in bpy.data.objects if (ob.type == "LIGHT" and ob not in suns or ob.name in (BOUNCE_NAME, ROOM_NAME)) and not ob.hide_render]
     rays = scene.eevee.use_raytracing if cycles_of(scene) is None and hasattr(scene.eevee, "use_raytracing") else None
     tmp = path + ".shadows.png"
     swapped = None
