@@ -35,7 +35,7 @@ def tick():
             if now > 2: setup(); go(1)
             return 0.1
         if ph == 1:
-            if now > 1: dress(); bpy.types.SpaceView3D.draw_handler_add(drawn, (), "WINDOW", "POST_PIXEL"); go(2)
+            if now > 1: dress(); bpy.types.SpaceView3D.draw_handler_add(drawn, (), "WINDOW", "PRE_VIEW"); go(2)
             return 0.1
         if ph == 2 and now > 12: go(3)            # shaders and scene loaded meanwhile
         if ph == 3 and now > 6:
