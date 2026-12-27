@@ -218,6 +218,16 @@ panel._gpu = "OPTIX"
 ok(panel.live_engine() == "cycles", "Automatic with one: Cycles")
 panel.preview_engine.setCurrentIndex(panel.preview_engine.findData("eevee"))
 ok(panel.live_engine() == "eevee", "EEVEE chosen: EEVEE")
+look = panel.preset.currentIndex()
+for box in (panel.engine, panel.preview_engine):
+    box.setCurrentIndex(box.findData("auto"))
+panel.preset.setCurrentIndex(panel.preset.findData("interior"))
+ok(panel.live_engine() == "eevee" and panel.final_engine() == "eevee" and panel.engine.currentData() == "auto",
+   "the Interior look's Automatic is EEVEE with a card too, in the live view and in Render")
+for box in (panel.engine, panel.preview_engine):
+    box.setCurrentIndex(box.findData("cycles"))
+ok(panel.live_engine() == "cycles" and panel.final_engine() == "cycles", "...and Cycles when it is chosen")
+panel.preset.setCurrentIndex(look); panel.preview_engine.setCurrentIndex(panel.preview_engine.findData("eevee"))
 panel.engine.setCurrentIndex(panel.engine.findData("auto"))
 panel._gpu = "OPTIX"; panel._update_summary()
 ok(panel.final_engine() == "cycles" and "Cycles" in win.summary.text(), f"Render's Automatic with a card: Cycles ({win.summary.text()})")

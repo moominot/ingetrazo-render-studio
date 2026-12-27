@@ -55,7 +55,8 @@ PRESETS = {
                  # photographer would); the sky's blue light neutralised.
                  {"clouds": 0.25, "exposure_target": 0.36, "exposure_white": 6.0,
                   "white_balance": 7600, "saturation": 1.04, "vignette": 0.14,
-                  "engine_hint": "cycles"}),
+                  # «Automatic»: near Cycles in a room and two to five times quicker (RTX 5070 Ti)
+                  "engine_hint": "eevee"}),
     "night": ({"en": "Night", "ca": "Nit", "es": "Noche"}, "night",
               # Metered low and capped: without lamps a night stays dark (the
               # meter would otherwise lift the moonlight to a flat blue day).

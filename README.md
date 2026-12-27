@@ -99,13 +99,13 @@ quality, every other setting at its default):
 <tr>
 <td valign="top"><img src="docs/looks/night.jpg" width="330" alt="Night"><br><b>Night</b>: stars and moonlight (this model has no lamps of its own).</td>
 <td valign="top"><img src="docs/looks/hdri.jpg" width="330" alt="360 degree background"><br><b>360° background</b> lighting the scene (Blender's own 1K forest panorama: a 4K one is sharper).</td>
-<td valign="top"><img src="docs/looks/interior.jpg" width="330" alt="Interior"><br><b>Interior</b>: switches to Cycles.</td>
+<td valign="top"><img src="docs/looks/interior.jpg" width="330" alt="Interior"><br><b>Interior</b>: for the inside of a room.</td>
 </tr>
 </table>
 
 Every light shares the same base: automatic exposure (a small pre-render is metered), AgX tone mapping with white
 balance, a ground that melts into the horizon, and materials kept below 80 % white so nothing glows by accident. The
-Interior light switches to Cycles, because EEVEE cannot fill a room lit through a window.
+Interior light uses EEVEE when the engine is on Automatic; Cycles can be chosen.
 
 ## Preview window and live view
 
@@ -120,7 +120,7 @@ model, its materials and lights). With them off, **Update** brings the changes o
   **Render**.
 - While the camera moves, small quick frames come one after another; when it stops, a cleaner image follows.
 - The preview uses EEVEE, which is quick. On a big model, where EEVEE looks too different from the render, it switches to
-  Cycles once both switches are off, so the still preview looks like the render. The Interior light is always Cycles. A
+  Cycles once both switches are off, so the still preview looks like the render. The Interior light stays in EEVEE on Automatic. A
   change of lights or of the sun updates the scene in place, without exporting the model again.
 - The **Render** itself uses Cycles when Blender finds a graphics card for it, else EEVEE (*Automatic*; it can be chosen
   in Expert).

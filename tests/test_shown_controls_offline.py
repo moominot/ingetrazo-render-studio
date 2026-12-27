@@ -116,8 +116,8 @@ ok("roughness" not in ed.set_label.text() and "normal" in ed.set_label.text()
 
 # ---- the panel: the live view's engine and a Blender chosen by hand ---------------------------
 block, _amb = presets.studio("interior")
-ok(block.get("engine_hint") == "cycles", "the Interior look asks for Cycles (so its live view uses Cycles)")
-ok(not presets.studio("clear")[0].get("engine_hint"), "…the others keep the light EEVEE live view")
+ok(block.get("engine_hint") == "eevee", "the Interior look asks for EEVEE on Automatic")
+ok(not presets.studio("clear")[0].get("engine_hint"), "…the others leave it to the graphics card")
 ok(P.blender_version_ok(None)[0] is False, "no program: not a Blender")
 if Path(sys.executable).name.lower().startswith("python"):
     fake = tmp / "fake_blender.py"

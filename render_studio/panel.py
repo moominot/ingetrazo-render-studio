@@ -1109,7 +1109,7 @@ class StudioPanel(QWidget):
         self.engine.setCurrentIndex(max(0, self.engine.findData(kept)))
         self.engine.setToolTip(
             "Automatic: Cycles when Blender finds a graphics card for it (the truest light, and what the pre"
-            "view shows), else EEVEE. EEVEE: quicker without a card. Cycles: always (the Interior look needs it).")
+            "view shows), else EEVEE. EEVEE: quicker without a card. Cycles: always.")
         self.quality = widgets.ChoiceButtons([tr(q) for q in ("Draft", "Medium", "High")],
                                              icons=("q_draft", "q_medium", "q_high"))
         self.quality.setCurrentIndex(int(st.value(_SETTINGS + "quality", 1)))
@@ -1639,11 +1639,15 @@ class StudioPanel(QWidget):
         self._update_summary()
 
     def final_engine(self) -> str | None:
-        """The engine Render uses: the one chosen, or with «Automatic» Cycles when there is a graphics card, else EEVEE.
+        """The engine Render uses: the one chosen, or with «Automatic» the look's own (Interior: EEVEE), else Cycles when there
+        is a graphics card and EEVEE when not.
         None while that has not been looked for yet (:meth:`_detect_gpu`; this never starts Blender)."""
         choice = self.engine.currentData()
         if choice != "auto":
             return choice
+        hint = presets.studio(self.preset.currentData())[0].get("engine_hint")
+        if hint:
+            return hint
         gpu = getattr(self, "_gpu", None)
         if gpu is None:
             try:
@@ -1662,31 +1666,29 @@ class StudioPanel(QWidget):
         return self.final_engine() or "eevee"
 
     def live_engine(self) -> str:
-        """The live view's engine. The Interior look needs Cycles (EEVEE can't fill a room lit
-        through a window). Otherwise the panel's Preview engine: EEVEE, Cycles, or Automatic = Cycles
-        when it has a graphics card here (it keeps the scene between frames, so it is the quicker live
+        """The live view's engine: the panel's Preview engine. EEVEE, Cycles, or Automatic = the look's own
+        (Interior: EEVEE, as Render), else Cycles when it has a graphics card here (it keeps the scene between frames, so it is the quicker live
         view, and the truer one). Without a card, EEVEE; and Cycles on a big model once the view
         follows neither the camera nor the changes (nothing is sent to Blender again, and EEVEE looks
         nothing like the final render there). The panel's Engine is for Render."""
-        block, _amb = presets.studio(self.preset.currentData())
-        if block.get("engine_hint") == "cycles":
-            return "cycles"
         choice = self.preview_engine.currentData()
-        if choice == "cycles":
+        if choice != "auto":
+            return choice
+        hint = presets.studio(self.preset.currentData())[0].get("engine_hint")
+        if hint:
+            return hint
+        if getattr(self, "_gpu", ""):
             return "cycles"
-        if choice == "auto":
-            if getattr(self, "_gpu", ""):
-                return "cycles"
-            live = self._live
-            if (live is not None and not live.follow_camera and not live.follow_changes
-                    and self._big_model()):
-                return "cycles"
+        live = self._live
+        if (live is not None and not live.follow_camera and not live.follow_changes
+                and self._big_model()):
+            return "cycles"
         return "eevee"
 
     def live_job(self, work: Path, width: int, height: int, reuse_model: bool = False,
                  materials: dict | None = None, delta: dict | None = None, model_token: int | None = None):
         """The job of the live Blender: the current look and settings, a draft
-        in serve mode — EEVEE lightened, or Cycles for the Interior look (the
+        in serve mode — EEVEE lightened, or Cycles (the
         Engine and Quality chosen are for Render). ``reuse_model``: the model
         file in ``work`` is still good (only a setting changed, or the live view
         keeps its model). ``materials``: the render settings to use (default:
@@ -2617,12 +2619,6 @@ class StudioPanel(QWidget):
             value = default if default is not None else block.get(key, 0.0)
             s = self.sliders[key]
             s.setValue(int(round((float(value) - lo) / (hi - lo) * s.maximum())))
-        hint = block.get("engine_hint")
-        if hint and self.engine.currentData() != hint and self.final_engine() != hint:
-            # EEVEE's screen-space light can't fill a room lit through a
-            # window (it comes out blue and flat): a path tracer is needed.
-            self.engine.setCurrentIndex(max(0, self.engine.findData(hint)))
-            self.status.setText("Interiors need Cycles: light bounces through the window.")
 
     def _hdri_changed(self, i):
         if self.hdri.itemData(i) == _CHOOSE:
